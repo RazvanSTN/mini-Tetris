@@ -49,12 +49,16 @@ class Piece:
                 if board.is_valid(new_pos):
                     for b in self.blocks:
                         b.x -= 1
+                else:
+                    return False
 
             case "right":
                 new_pos = [(b.x + 1, b.y) for b in self.blocks]
                 if board.is_valid(new_pos):
                     for b in self.blocks:
                         b.x += 1
+                else:
+                    return False
 
             case "down":
                 new_pos = [(b.x, b.y - 1) for b in self.blocks]

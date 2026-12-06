@@ -128,8 +128,7 @@ def apply_action(game, action):
     elif action == "hard_drop":
         # tick() returns None while the piece keeps falling and a line count
         # (an int) once it locks, so this stops right after the lock.
-        while game.move_down() is None:
-            pass
+        game.hard_drop()
 
 
 def ghost_cells(game):
