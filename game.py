@@ -12,9 +12,13 @@ class Game:
         self.next_pieces = [self.get_piece() for i in range(4)]
         self.held_piece = None
         self.can_hold = True
+        self.bag = []
 
     def get_piece(self):
-        return piece_logic.Piece(self.rng.choice(list(piece_logic.initial_positions)))
+        if not self.bag:
+            self.bag = list(piece_logic.initial_positions)
+            self.rng.shuffle(self.bag)
+        return piece_logic.Piece(self.bag.pop())
 
     def get_next_piece(self):
         self.piece = self.next_pieces[0]
