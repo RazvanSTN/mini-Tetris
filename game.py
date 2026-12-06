@@ -46,7 +46,7 @@ class Game:
             self.held_piece = self.piece
             self.get_next_piece()
         elif self.can_hold == True:
-            self.held_piece, self.piece = self.piece, self.held_piece
+            self.held_piece, self.piece = self.piece, piece_logic.Piece(self.held_piece.type)
             self.can_hold = False
 
     def move_left(self):
