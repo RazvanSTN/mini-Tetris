@@ -1,9 +1,25 @@
+import math
+
 import piece_logic
 import board
 import random
 
 SCORES = {0 : 0, 1 : 100, 2 : 300, 3 : 500, 4 : 800}
-T_SPIN_SCORES = {0 : 0, 1 : 300, 2 : 800, 3 : 1600}
+T_SPIN_SCORES = {0 : 0, 1 : 400, 2 : 800, 3 : 1200}
+
+ATTACK_BASE = {0: 0, 1: 0, 2: 1, 3: 2, 4: 4}
+T_SPIN_ATTACK_BASE = {0: 0, 1: 2, 2: 4, 3: 6}
+
+def b2b_level(b2b):
+    if b2b == 0:
+        return 0
+    if b2b <= 2:
+        return 1
+    if b2b <= 7:
+        return 2
+    if b2b <= 23:
+        return 3
+    return 4
 
 class Game:
     def __init__(self, seed=None):
@@ -17,6 +33,8 @@ class Game:
         self.held_piece = None
         self.can_hold = True
         self.last_move_was_rotation = False
+        self.combo = 0
+        self.b2b = 0
 
     def get_piece(self):
         if not self.bag:
@@ -38,20 +56,34 @@ class Game:
         filled = sum(1 for c in corners if not self.board.is_valid([c]))
         return filled >= 3
 
-    # moves down piece if possible, locks it if not, returns number of lines cleared
+    # moves down piece if possible, locks it if not, returns number of lines sent and if last input was a lock
     def tick(self):
         if not self.piece.move("down", self.board):
             t_spin = self.is_t_spin()
-            print("T SPIN!") if t_spin else print("normal lock")
             self.board.lock_piece(self.piece)
             self.can_hold = True
             nlines = self.board.clear_lines()
+            difficult = t_spin or nlines == 4 if (nlines > 0) else False
+            b2b_addition = b2b_level(self.b2b) if difficult else 0
+            lines_sent = 0
+            if nlines > 0:
+                attack_base = T_SPIN_ATTACK_BASE[nlines] if t_spin else ATTACK_BASE[nlines]
+                attack_base += b2b_addition
+                if attack_base == 0:
+                    lines_sent = 0 if self.combo < 2 else math.floor(math.log(1 + 1.25 * self.combo))
+                else:
+                    lines_sent = (attack_base * (4 + self.combo)) // 4
             self.score += T_SPIN_SCORES[nlines] if t_spin else SCORES[nlines]
+            if nlines > 0:
+                self.combo += 1
+                self.b2b = self.b2b + 1 if difficult else 0        
+            else:
+                self.combo = 0
             self.get_next_piece()
             # if next piece has invalid starting positions, end game 
             if not self.board.is_valid([(b.x, b.y) for b in self.piece.blocks]):
                 self.game_over = True
-            return (nlines, t_spin)
+            return (lines_sent, True)
         else:
             self.last_move_was_rotation = False
             return (0, False)
