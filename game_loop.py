@@ -1,25 +1,18 @@
+
 """game_loop.py - the pygame side of a single-player match.
 
 Reads the keyboard, tells Game what the player did, and draws the result.
 No game rules live here: Game decides what every move means.
-
-Coordinates used by the logic: x = 1..10 (left to right), y = 1.. (bottom to top).
-Rows y = 1..20 are visible; spawn rows above 20 are hidden.
-
-Game must provide (besides what it already has):
-    game.held_piece   -> None, or a Piece (or piece type string), e.g. "T_piece"
-    game.can_hold     -> False once the player already held this turn
-    game.next_pieces  -> list of upcoming Pieces (or type strings), at least NEXT_COUNT
-    game.hold()       -> swap the current piece with the held one
-
-Lock delay: Game.tick() locks a piece that cannot move down. This file only
-calls tick() to lock once the piece has been resting for LOCK_DELAY_MS.
 """
+
+import os
 import pygame
 import piece_logic
 from game import Game
 
+
 # ---------------------------------------------------------------- layout
+
 CELL = 30
 COLS = 10
 VISIBLE_ROWS = 20
@@ -33,29 +26,42 @@ BOARD_X, BOARD_Y = LEFT_X + SIDE_W + 30, 30
 BOARD_W, BOARD_H = COLS * CELL, VISIBLE_ROWS * CELL
 PANEL_X = BOARD_X + BOARD_W + 30
 
-HOLD_BOX = pygame.Rect(LEFT_X, BOARD_Y + 24, SIDE_W, 4 * PREVIEW_CELL + 24)
+HOLD_BOX = pygame.Rect(
+    LEFT_X, BOARD_Y + 24, SIDE_W, 4 * PREVIEW_CELL + 24
+)
+
 SLOT_H = 4 * PREVIEW_CELL + 4
-NEXT_BOX = pygame.Rect(PANEL_X, BOARD_Y + 24, SIDE_W, NEXT_COUNT * SLOT_H)
+
+NEXT_BOX = pygame.Rect(
+    PANEL_X, BOARD_Y + 24, SIDE_W, NEXT_COUNT * SLOT_H
+)
 
 WINDOW_SIZE = (PANEL_X + 190, BOARD_Y + BOARD_H + 30)
-FPS = 60
 
-# ---------------------------------------------------------------- timing (ms)
-GRAVITY_MS = 800      # time between automatic downward steps
-DAS_MS = 150          # delay before a held key starts repeating
-ARR_MS = 50           # repeat interval for left/right
-SOFT_DROP_MS = 40     # repeat interval while soft drop is held
-LOCK_DELAY_MS = 500   # how long a resting piece can still be moved before it locks
-MAX_LOCK_RESETS = 10  # moves/rotations that restart that timer, per piece
+FPS = 60
+SCALE_TO_FIT = True
+
+
+# ---------------------------------------------------------------- timing
+
+GRAVITY_MS = 800
+DAS_MS = 150
+ARR_MS = 50
+SOFT_DROP_MS = 40
+LOCK_DELAY_MS = 500
+MAX_LOCK_RESETS = 10
+
 
 # ---------------------------------------------------------------- colors
+
 BG = (18, 18, 24)
 GRID_LINE = (40, 40, 52)
 BOARD_BG = (10, 10, 14)
 BORDER = (120, 120, 140)
 TEXT = (230, 230, 240)
 DIM_TEXT = (140, 140, 160)
-BLOCK_COLORS = {            # names come from piece_logic.colors
+
+BLOCK_COLORS = {
     "yellow": (240, 220, 0),
     "light_blue": (0, 200, 240),
     "purple": (160, 40, 220),
@@ -64,10 +70,19 @@ BLOCK_COLORS = {            # names come from piece_logic.colors
     "green": (40, 210, 60),
     "red": (230, 40, 40),
 }
+
 FALLBACK_COLOR = (150, 150, 150)
 
+
+# ---------------------------------------------------------------- skins
+
+SKINS_DIR = os.path.join(os.path.dirname(__file__), "Skins")
+
+REQUIRED_PIECES = {"I", "J", "L", "O", "S", "T", "Z"}
+
+
 # ---------------------------------------------------------------- keybinds
-# action -> pygame key. The settings screen can pass its own dict to run().
+
 DEFAULT_KEYBINDS = {
     "left": pygame.K_LEFT,
     "right": pygame.K_RIGHT,
@@ -79,16 +94,23 @@ DEFAULT_KEYBINDS = {
     "restart": pygame.K_r,
     "menu": pygame.K_ESCAPE,
 }
-REPEAT_INTERVALS = {"left": ARR_MS, "right": ARR_MS, "soft_drop": SOFT_DROP_MS}
+
+REPEAT_INTERVALS = {
+    "left": ARR_MS,
+    "right": ARR_MS,
+    "soft_drop": SOFT_DROP_MS,
+}
 
 
 # ================================================================ helpers
+
 def color_of(name):
     return BLOCK_COLORS.get(name, FALLBACK_COLOR)
 
 
 def cell_rect(x, y):
     """Screen rectangle of the board cell (x, y)."""
+
     return pygame.Rect(
         BOARD_X + (x - 1) * CELL,
         BOARD_Y + (VISIBLE_ROWS - y) * CELL,
@@ -106,47 +128,55 @@ def piece_cells(game):
 
 
 def is_grounded(game):
-    """True if the current piece cannot move down (floor or a locked block)."""
-    return not game.board.is_valid([(x, y - 1) for x, y in piece_cells(game)])
+    """True if the current piece cannot move down."""
+
+    return not game.board.is_valid(
+        [(x, y - 1) for x, y in piece_cells(game)]
+    )
 
 
 def apply_action(game, action):
     """Translate a player action into calls on Game."""
+
     if action == "left":
         game.move_left()
+
     elif action == "right":
         game.move_right()
+
     elif action == "soft_drop":
-        # soft drop never locks a resting piece; only the lock delay
-        # or a hard drop does
         if not is_grounded(game):
             game.move_down()
+
     elif action == "rotate":
         game.rotate()
+
     elif action == "hold":
         game.hold()
+
     elif action == "hard_drop":
-        # tick() returns None while the piece keeps falling and a line count
-        # (an int) once it locks, so this stops right after the lock.
-        game.hard_drop()
+        while True:
+            _, locked = game.move_down()
+
+            if locked:
+                break
 
 
 def ghost_cells(game):
     """Where the current piece would land. Does not modify the game."""
+
     cells = piece_cells(game)
+
     while game.board.is_valid([(x, y - 1) for x, y in cells]):
         cells = [(x, y - 1) for x, y in cells]
+
     return cells
 
 
 # ================================================================ lock delay
-class LockDelay:
-    """Timer for a piece that is resting on the floor or on the stack.
 
-    The piece can still be moved or rotated while the timer runs. Each
-    successful move restarts it, up to MAX_LOCK_RESETS times per piece, so
-    a player cannot stall forever.
-    """
+class LockDelay:
+    """Timer for a piece resting on the floor or stack."""
 
     def __init__(self, game):
         self.new_piece(game.piece)
@@ -157,68 +187,165 @@ class LockDelay:
         self.resets = 0
 
     def update(self, game, dt):
-        """Call once per frame. Returns True when the piece should lock now."""
-        if game.piece is not self.piece:      # locked, held, or restarted
+        """Returns True when the piece should lock now."""
+
+        if game.piece is not self.piece:
             self.new_piece(game.piece)
+
         if not is_grounded(game):
             self.timer = 0
             return False
+
         self.timer += dt
         return self.timer >= LOCK_DELAY_MS
 
     def moved(self):
-        """Call after a successful move or rotation of a resting piece."""
+        """Restart timer after a successful move or rotation."""
+
         if self.resets < MAX_LOCK_RESETS:
             self.timer = 0
             self.resets += 1
 
 
 def perform(game, lock, action):
-    """apply_action plus the lock-delay rules."""
+    """Apply action plus lock-delay rules."""
+
     if action in ("left", "right", "rotate"):
         was_resting = is_grounded(game)
         before = piece_cells(game)
+
         apply_action(game, action)
+
         if was_resting and piece_cells(game) != before:
             lock.moved()
+
     else:
         apply_action(game, action)
 
 
+# ================================================================ skins
+
+def load_skins():
+    """Load every skin folder and its PNG images."""
+
+    skins = {}
+
+    if not os.path.isdir(SKINS_DIR):
+        raise FileNotFoundError(
+            f"Could not find skins folder: {SKINS_DIR}"
+        )
+
+    for skin_folder in sorted(os.listdir(SKINS_DIR)):
+        folder_path = os.path.join(SKINS_DIR, skin_folder)
+
+        if not os.path.isdir(folder_path):
+            continue
+
+        skins[skin_folder] = {}
+
+        for filename in os.listdir(folder_path):
+            if filename.lower().endswith(".png"):
+                piece_name = filename.split("_")[0].upper()
+
+                image_path = os.path.join(folder_path, filename)
+
+                image = pygame.image.load(image_path).convert_alpha()
+
+                skins[skin_folder][piece_name] = image
+
+        missing = REQUIRED_PIECES - set(skins[skin_folder])
+
+        if missing:
+            raise ValueError(
+                f"Skin '{skin_folder}' is missing images for: "
+                f"{', '.join(sorted(missing))}"
+            )
+
+    if not skins:
+        raise ValueError(
+            f"No skin folders found inside: {SKINS_DIR}"
+        )
+
+    return skins
+
+
 # ================================================================ drawing
-def paint_cell(screen, rect, color_name, dim=False):
-    """One colored block, used by the board and by the previews."""
-    base = color_of(color_name)
+
+def paint_cell(screen, rect, piece_type, skin, dim=False):
+
+    # Convert "O_piece" into "O" to match the PNG filename.
+    skin_key = piece_type.split("_")[0].upper()
+
+    if skin_key not in skin:
+        print("Missing skin image:", skin_key)
+        return
+
+    image = pygame.transform.scale(skin[skin_key], rect.size)
+
     if dim:
-        base = tuple(c // 3 for c in base)
-    pygame.draw.rect(screen, base, rect)
+        image = image.copy()
+        image.fill(
+            (85, 85, 85, 255),
+            special_flags=pygame.BLEND_RGBA_MULT
+        )
 
+    screen.blit(image, rect)
 
-def draw_block(screen, x, y, color_name):
+def draw_block(screen, x, y, color_name, skin):
     if not is_visible(x, y):
         return
-    paint_cell(screen, cell_rect(x, y), color_name)
+
+    piece_type = next(
+        (
+            piece
+            for piece, color in piece_logic.colors.items()
+            if color == color_name
+        ),
+        None
+    )
+
+    if piece_type is None:
+        print("Could not identify piece colour:", repr(color_name))
+        return
+
+    paint_cell(screen, cell_rect(x, y), piece_type, skin)
 
 
 def draw_ghost(screen, x, y, color_name):
     if not is_visible(x, y):
         return
+
     rect = cell_rect(x, y).inflate(-4, -4)
-    pygame.draw.rect(screen, color_of(color_name), rect, 2)
+
+    pygame.draw.rect(
+        screen,
+        (255, 255, 255),
+        rect,
+        2
+    )
 
 
-def draw_preview_piece(screen, piece_type, area, dim=False):
-    """Draw a piece type centered inside `area` (a pygame.Rect)."""
-    piece_type = getattr(piece_type, "type", piece_type)   # accept a Piece or a type string
+def draw_preview_piece(screen, piece_type, area, skin, dim=False):
+    """Draw a piece type centered inside area."""
+
+    piece_type = getattr(piece_type, "type", piece_type)
+
     cells = piece_logic.initial_positions[piece_type]
+
     xs = [x for x, _ in cells]
     ys = [y for _, y in cells]
-    min_x, max_y = min(xs), max(ys)
+
+    min_x = min(xs)
+    max_y = max(ys)
+
     width = (max(xs) - min_x + 1) * PREVIEW_CELL
-    height = (max_y - min(ys) + 1) * PREVIEW_CELL
+    height = (max(ys) - min(ys) + 1) * PREVIEW_CELL
+
     left = area.centerx - width // 2
     top = area.centery - height // 2
+
     color_name = piece_logic.colors[piece_type]
+
     for x, y in cells:
         rect = pygame.Rect(
             left + (x - min_x) * PREVIEW_CELL,
@@ -226,7 +353,15 @@ def draw_preview_piece(screen, piece_type, area, dim=False):
             PREVIEW_CELL,
             PREVIEW_CELL,
         )
-        paint_cell(screen, rect, color_name, dim)
+
+        # Correct argument order: skin first, then dim.
+        paint_cell(
+            screen,
+            rect,
+            piece_type,
+            skin,
+            dim
+        )
 
 
 def draw_box(screen, rect):
@@ -234,63 +369,132 @@ def draw_box(screen, rect):
     pygame.draw.rect(screen, BORDER, rect.inflate(4, 4), 2)
 
 
-def draw_board(screen, game):
-    board_rect = pygame.Rect(BOARD_X, BOARD_Y, BOARD_W, BOARD_H)
+def draw_board(screen, game, skin):
+    board_rect = pygame.Rect(
+        BOARD_X, BOARD_Y, BOARD_W, BOARD_H
+    )
+
     pygame.draw.rect(screen, BOARD_BG, board_rect)
 
-    # grid lines
+    # Grid lines.
     for i in range(1, COLS):
         px = BOARD_X + i * CELL
-        pygame.draw.line(screen, GRID_LINE, (px, BOARD_Y), (px, BOARD_Y + BOARD_H))
+
+        pygame.draw.line(
+            screen,
+            GRID_LINE,
+            (px, BOARD_Y),
+            (px, BOARD_Y + BOARD_H)
+        )
+
     for j in range(1, VISIBLE_ROWS):
         py = BOARD_Y + j * CELL
-        pygame.draw.line(screen, GRID_LINE, (BOARD_X, py), (BOARD_X + BOARD_W, py))
 
-    # locked blocks
+        pygame.draw.line(
+            screen,
+            GRID_LINE,
+            (BOARD_X, py),
+            (BOARD_X + BOARD_W, py)
+        )
+
+    # Locked blocks.
     for (x, y, color) in game.board.occupied_cells:
-        draw_block(screen, x, y, color)
+        draw_block(screen, x, y, color, skin)
 
-    # current piece (+ ghost). After game over the new piece overlaps the
-    # stack, so it is not drawn.
+    # Current piece and ghost.
     if not game.game_over:
         piece_color = game.piece.blocks[0].color
+
         for x, y in ghost_cells(game):
             draw_ghost(screen, x, y, piece_color)
-        for b in game.piece.blocks:
-            draw_block(screen, b.x, b.y, b.color)
 
-    pygame.draw.rect(screen, BORDER, board_rect.inflate(4, 4), 2)
+        for block in game.piece.blocks:
+            draw_block(
+                screen,
+                block.x,
+                block.y,
+                block.color,
+                skin
+            )
+
+    pygame.draw.rect(
+        screen,
+        BORDER,
+        board_rect.inflate(4, 4),
+        2
+    )
 
 
-def draw_hold(screen, game, fonts):
+def draw_hold(screen, game, fonts, skin):
     _, small = fonts
-    screen.blit(small.render("HOLD", True, DIM_TEXT), (LEFT_X, BOARD_Y))
+
+    screen.blit(
+        small.render("HOLD", True, DIM_TEXT),
+        (LEFT_X, BOARD_Y)
+    )
+
     draw_box(screen, HOLD_BOX)
+
     if game.held_piece is not None:
-        # dimmed while the player cannot swap again this turn
-        draw_preview_piece(screen, game.held_piece, HOLD_BOX, dim=not game.can_hold)
+        draw_preview_piece(
+            screen,
+            game.held_piece,
+            HOLD_BOX,
+            skin,
+            dim=not game.can_hold
+        )
 
 
-def draw_next(screen, game, fonts):
+def draw_next(screen, game, fonts, skin):
     _, small = fonts
-    screen.blit(small.render("NEXT", True, DIM_TEXT), (PANEL_X, BOARD_Y))
+
+    screen.blit(
+        small.render("NEXT", True, DIM_TEXT),
+        (PANEL_X, BOARD_Y)
+    )
+
     draw_box(screen, NEXT_BOX)
+
     for i, piece_type in enumerate(game.next_pieces[:NEXT_COUNT]):
-        slot = pygame.Rect(NEXT_BOX.x, NEXT_BOX.y + i * SLOT_H, NEXT_BOX.w, SLOT_H)
-        draw_preview_piece(screen, piece_type, slot)
+        slot = pygame.Rect(
+            NEXT_BOX.x,
+            NEXT_BOX.y + i * SLOT_H,
+            NEXT_BOX.w,
+            SLOT_H
+        )
+
+        draw_preview_piece(
+            screen,
+            piece_type,
+            slot,
+            skin
+        )
 
 
 def draw_panel(screen, game, fonts):
     big, small = fonts
 
-    # score, under the hold box
+    # Score.
     y = HOLD_BOX.bottom + 30
-    screen.blit(small.render("SCORE", True, DIM_TEXT), (LEFT_X, y))
-    screen.blit(big.render(str(game.score), True, TEXT), (LEFT_X, y + 24))
 
-    # controls, under the next box
+    screen.blit(
+        small.render("SCORE", True, DIM_TEXT),
+        (LEFT_X, y)
+    )
+
+    screen.blit(
+        big.render(str(game.score), True, TEXT),
+        (LEFT_X, y + 24)
+    )
+
+    # Controls.
     y = NEXT_BOX.bottom + 30
-    screen.blit(small.render("CONTROLS", True, DIM_TEXT), (PANEL_X, y))
+
+    screen.blit(
+        small.render("CONTROLS", True, DIM_TEXT),
+        (PANEL_X, y)
+    )
+
     lines = [
         "Left/Right  move",
         "Up          rotate",
@@ -300,104 +504,229 @@ def draw_panel(screen, game, fonts):
         "P  pause    R  restart",
         "Esc  menu",
     ]
+
     for i, line in enumerate(lines):
-        screen.blit(small.render(line, True, TEXT), (PANEL_X, y + 26 + i * 22))
+        screen.blit(
+            small.render(line, True, TEXT),
+            (PANEL_X, y + 26 + i * 22)
+        )
 
 
 def draw_overlay(screen, title, subtitle, fonts):
     big, small = fonts
-    shade = pygame.Surface((BOARD_W, BOARD_H), pygame.SRCALPHA)
+
+    shade = pygame.Surface(
+        (BOARD_W, BOARD_H),
+        pygame.SRCALPHA
+    )
+
     shade.fill((0, 0, 0, 170))
+
     screen.blit(shade, (BOARD_X, BOARD_Y))
+
     cx = BOARD_X + BOARD_W // 2
     cy = BOARD_Y + BOARD_H // 2
-    t = big.render(title, True, TEXT)
-    s = small.render(subtitle, True, DIM_TEXT)
-    screen.blit(t, t.get_rect(center=(cx, cy - 15)))
-    screen.blit(s, s.get_rect(center=(cx, cy + 20)))
+
+    title_surface = big.render(title, True, TEXT)
+    subtitle_surface = small.render(subtitle, True, DIM_TEXT)
+
+    screen.blit(
+        title_surface,
+        title_surface.get_rect(center=(cx, cy - 15))
+    )
+
+    screen.blit(
+        subtitle_surface,
+        subtitle_surface.get_rect(center=(cx, cy + 20))
+    )
+
+
+# ================================================================ presenting
+
+def present(canvas):
+    """Show the fixed-size canvas centered on the display."""
+
+    screen = pygame.display.get_surface()
+    screen.fill(BG)
+
+    image = canvas
+
+    if SCALE_TO_FIT:
+        scale = min(
+            screen.get_width() / canvas.get_width(),
+            screen.get_height() / canvas.get_height()
+        )
+
+        size = (
+            int(canvas.get_width() * scale),
+            int(canvas.get_height() * scale)
+        )
+
+        image = pygame.transform.smoothscale(canvas, size)
+
+    screen.blit(
+        image,
+        image.get_rect(center=screen.get_rect().center)
+    )
+
+    pygame.display.flip()
 
 
 # ================================================================ main loop
-def run(screen, keybinds=None):
-    """Run one single-player match.
 
-    Returns "menu" when the player leaves the match, or "quit" when the
-    window is closed, so home.py knows what to do next.
-    """
+def run(screen, keybinds=None, skin_name="DogSkin"):
+    """Run one single-player match."""
+
     keybinds = keybinds or DEFAULT_KEYBINDS
-    key_to_action = {key: action for action, key in keybinds.items()}
+
+    key_to_action = {
+        key: action
+        for action, key in keybinds.items()
+    }
 
     clock = pygame.time.Clock()
-    fonts = (pygame.font.Font(None, 48), pygame.font.Font(None, 26))
+
+    fonts = (
+        pygame.font.Font(None, 48),
+        pygame.font.Font(None, 26)
+    )
+
+    # Load skins after the display has been initialized.
+    all_skins = load_skins()
+
+    if skin_name not in all_skins:
+        raise ValueError(
+            f"Skin '{skin_name}' not found. "
+            f"Available skins: {list(all_skins.keys())}"
+        )
+
+    selected_skin = all_skins[skin_name]
+
+    canvas = pygame.Surface(WINDOW_SIZE)
 
     game = Game()
     lock = LockDelay(game)
+
     paused = False
     gravity_timer = 0
-    held = {}  # action -> time (ms) of its next auto-repeat
+    held = {}
 
     while True:
         dt = clock.tick(FPS)
         now = pygame.time.get_ticks()
 
         # ---------------------------------------------------------- input
+
         for event in pygame.event.get():
+
             if event.type == pygame.QUIT:
                 return "quit"
 
             if event.type == pygame.KEYDOWN:
+
                 action = key_to_action.get(event.key)
+
                 if action == "menu":
                     return "menu"
+
                 if action == "restart":
-                    game, paused, gravity_timer, held = Game(), False, 0, {}
+                    game = Game()
+                    lock = LockDelay(game)
+                    paused = False
+                    gravity_timer = 0
+                    held = {}
+
                 elif action == "pause":
+
                     if not game.game_over:
                         paused = not paused
                         held.clear()
+
                 elif action and not paused and not game.game_over:
+
                     perform(game, lock, action)
+
                     if action in REPEAT_INTERVALS:
                         held[action] = now + DAS_MS
 
             elif event.type == pygame.KEYUP:
-                held.pop(key_to_action.get(event.key), None)
+
+                held.pop(
+                    key_to_action.get(event.key),
+                    None
+                )
 
         # --------------------------------------------------------- update
-        if not paused and not game.game_over:
-            for action, next_fire in list(held.items()):
-                if now >= next_fire and not game.game_over:
-                    perform(game, lock, action)
-                    held[action] = now + REPEAT_INTERVALS[action]
 
-            # gravity: only moves a piece that is still falling
+        if not paused and not game.game_over:
+
+            # Key repeat.
+            for action, next_fire in list(held.items()):
+
+                if now >= next_fire and not game.game_over:
+
+                    perform(game, lock, action)
+
+                    held[action] = (
+                        now + REPEAT_INTERVALS[action]
+                    )
+
+            # Gravity.
             gravity_timer += dt
+
             if gravity_timer >= GRAVITY_MS:
+
                 gravity_timer = 0
+
                 if not is_grounded(game):
                     game.tick()
 
-            # lock delay: a resting piece locks once its timer runs out
+            # Lock delay.
             if not game.game_over and lock.update(game, dt):
-                game.tick()      # tick() locks a piece that cannot move down
+                game.tick()
 
         # ----------------------------------------------------------- draw
-        screen.fill(BG)
-        draw_board(screen, game)
-        draw_hold(screen, game, fonts)
-        draw_next(screen, game, fonts)
-        draw_panel(screen, game, fonts)
+
+        canvas.fill(BG)
+
+        draw_board(canvas, game, selected_skin)
+        draw_hold(canvas, game, fonts, selected_skin)
+        draw_next(canvas, game, fonts, selected_skin)
+
+        # draw_panel takes only three arguments.
+        draw_panel(canvas, game, fonts)
+
         if paused:
-            draw_overlay(screen, "PAUSED", "press P to resume", fonts)
+
+            draw_overlay(
+                canvas,
+                "PAUSED",
+                "press P to resume",
+                fonts
+            )
+
         elif game.game_over:
-            draw_overlay(screen, "GAME OVER", "R restart  |  Esc menu", fonts)
-        pygame.display.flip()
+
+            draw_overlay(
+                canvas,
+                "GAME OVER",
+                "R restart  |  Esc menu",
+                fonts
+            )
+
+        present(canvas)
 
 
-# Lets you test the game without home.py:  python game_loop.py
+# ================================================================ standalone test
+
 if __name__ == "__main__":
+
     pygame.init()
     pygame.display.set_caption("Tetris")
+
     window = pygame.display.set_mode(WINDOW_SIZE)
-    run(window)
-    pygame.quit()
+
+    try:
+        run(window)
+    finally:
+        pygame.quit()

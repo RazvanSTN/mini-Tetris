@@ -14,7 +14,11 @@ clock = pygame.time.Clock()
 title_font = pygame.font.Font(None, 96)
 text_font = pygame.font.Font(None, 48) 
 
+left_arrow = pygame.Rect(WIDTH // 2 - 180, HEIGHT // 2 - 28, 35, 55)
+right_arrow = pygame.Rect(WIDTH // 2 + 145, HEIGHT // 2 - 28, 35, 55)
+
 BG = (20, 24, 40)
+BG_DARK = (38, 45, 74)
 WHITE = (240, 230, 230)
 
 class Button:
@@ -51,7 +55,8 @@ class Button:
 button = [
     Button("Play", (WIDTH // 2, 300), "game"),
     Button("Settings", (WIDTH // 2, 380), "options"),
-    Button("Quit", (WIDTH // 2, 460), "quit"),
+    Button("Skins", (WIDTH // 2, 460), "skins"),
+    Button("Quit", (WIDTH // 2, 540), "quit"),
 ]
 
 
@@ -65,10 +70,24 @@ def draw_menu():
     for b in button:
         b.draw(screen)
 
-def draw_placeholder(text):
+def draw_settings(text):
     screen.fill(BG)
     msg = text_font.render(text + " (ESC to go back)", True, WHITE)
-    screen.blit(msg, msg.get_rect(center = (WIDTH // 2, HEIGHT // 2)))
+    screen.blit(msg, msg.get_rect(center = (WIDTH // 2, HEIGHT // 2 - 200)))
+
+def draw_skin_menu(text):
+    screen.fill(BG)
+    msg = text_font.render(text + " (ESC to go back)", True, WHITE)
+    screen.blit(msg, msg.get_rect(center = (WIDTH // 2, HEIGHT // 2 - 200)))
+    rect = pygame.Rect(0, 0, 200, 200)
+    rect.center = (WIDTH // 2, HEIGHT // 2)
+    pygame.draw.rect(screen, BG_DARK, rect)
+    
+    pygame.draw.line(screen, WHITE, (WIDTH // 2 - 150, HEIGHT // 2 - 25), (WIDTH // 2 - 175, HEIGHT // 2), width=10)
+    pygame.draw.line(screen, WHITE, (WIDTH // 2 - 175, HEIGHT // 2), (WIDTH // 2 - 150, HEIGHT // 2 + 25), width=10)
+
+    pygame.draw.line(screen, WHITE, (WIDTH // 2 + 150, HEIGHT // 2 - 25), (WIDTH // 2 + 175, HEIGHT // 2), width=10)
+    pygame.draw.line(screen, WHITE, (WIDTH // 2 + 175, HEIGHT // 2), (WIDTH // 2 + 150, HEIGHT // 2 + 25), width=10)
 
 def start_game():
     global screen, running
@@ -95,6 +114,12 @@ while running:
                         start_game()
                     else:
                         state = b.action
+        elif state == "skins" and event.type == pygame.MOUSEBUTTONDOWN:
+            if event.button == 1:
+                if right_arrow.collidepoint(event.pos):
+                     print("Right arrow clicked!")
+                if left_arrow.collidepoint(event.pos):
+                    print("Left arrow clicked!")
         else:
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 state = "menu"
@@ -102,7 +127,15 @@ while running:
     if state == "menu":
         draw_menu()
     elif state == "options":
-        draw_placeholder("Options")
+        draw_settings("Keybinds")
+    elif state == "skins":
+        draw_skin_menu("Skins")
+        for event in pygame.event.get():
+                if event.type == pygame.MOUSEBUTTONDOWN:
+                    if right_arrow.collidepoint(event.pos):
+                        pygame.draw.rect(screen, WHITE, rect)
+                    if left_arrow.collidepoint(event.pos):
+                        pygame.draw.rect(screen, WHITE, rect)
 
     pygame.display.flip()
     clock.tick(60)
