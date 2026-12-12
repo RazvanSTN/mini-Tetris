@@ -15,8 +15,10 @@ Game must provide (besides what it already has):
 Lock delay: Game.tick() locks a piece that cannot move down. This file only
 calls tick() to lock once the piece has been resting for LOCK_DELAY_MS.
 """
+import time
 import pygame
 import piece_logic
+import os
 from game import Game
 
 # ---------------------------------------------------------------- layout
@@ -81,6 +83,8 @@ DEFAULT_KEYBINDS = {
 }
 REPEAT_INTERVALS = {"left": ARR_MS, "right": ARR_MS, "soft_drop": SOFT_DROP_MS}
 
+
+highscore = 0
 
 # ================================================================ helpers
 def color_of(name):
@@ -333,6 +337,7 @@ def run(screen, keybinds=None):
     game = Game()
     lock = LockDelay(game)
     paused = False
+    printed_score = False
     gravity_timer = 0
     held = {}  # action -> time (ms) of its next auto-repeat
 
@@ -350,7 +355,7 @@ def run(screen, keybinds=None):
                 if action == "menu":
                     return "menu"
                 if action == "restart":
-                    game, paused, gravity_timer, held = Game(), False, 0, {}
+                    game, paused, printed_score, gravity_timer, held = Game(), False, False, 0, {}
                 elif action == "pause":
                     if not game.game_over:
                         paused = not paused
@@ -391,6 +396,17 @@ def run(screen, keybinds=None):
             draw_overlay(screen, "PAUSED", "press P to resume", fonts)
         elif game.game_over:
             draw_overlay(screen, "GAME OVER", "R restart  |  Esc menu", fonts)
+            if printed_score == False:
+                print(game.score)
+                fd = os.open("highscore.txt", os.O_RDWR | os.O_CREAT)
+                highscore_n = os.read(fd, 50).decode()
+                if highscore_n:
+                    highscore = int(highscore_n)
+                if game.score > highscore:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    os.write(fd, str.encode(str(game.score)))
+                printed_score = True
+                os.close(fd)
         pygame.display.flip()
 
 

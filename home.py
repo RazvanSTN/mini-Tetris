@@ -59,7 +59,6 @@ state = "menu"
 
 def draw_menu():
     screen.fill(BG)
-    print("menu draw running")
     title = title_font.render("Mini Tetris", True, WHITE)
     screen.blit(title, title.get_rect(center = (WIDTH // 2, 140)))
     for b in button:
