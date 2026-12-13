@@ -5,9 +5,10 @@ Reads the keyboard, tells Game what the player did, and draws the result.
 No game rules live here: Game decides what every move means.
 """
 
-import os
+import time
 import pygame
 import piece_logic
+import os
 from game import Game
 from functools import lru_cache
 
@@ -102,6 +103,8 @@ REPEAT_INTERVALS = {
     "soft_drop": SOFT_DROP_MS,
 }
 
+
+highscore = 0
 
 # ================================================================ helpers
 
@@ -599,6 +602,7 @@ def run(screen, skin = None, keybinds=None):
     lock = LockDelay(game)
 
     paused = False
+    printed_score = False
     gravity_timer = 0
     held = {}
 
@@ -627,6 +631,7 @@ def run(screen, skin = None, keybinds=None):
                     gravity_timer = 0
                     held = {}
 
+                    game, paused, printed_score, gravity_timer, held = Game(), False, False, 0, {}
                 elif action == "pause":
 
                     if not game.game_over:
@@ -697,6 +702,19 @@ def run(screen, skin = None, keybinds=None):
             )
 
         elif game.game_over:
+            draw_overlay(screen, "GAME OVER", "R restart  |  Esc menu", fonts)
+            if printed_score == False:
+                print(game.score)
+                fd = os.open("highscore.txt", os.O_RDWR | os.O_CREAT)
+                highscore_n = os.read(fd, 50).decode()
+                if highscore_n:
+                    highscore = int(highscore_n)
+                if game.score > highscore:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    os.write(fd, str.encode(str(game.score)))
+                printed_score = True
+                os.close(fd)
+        pygame.display.flip()
 
             draw_overlay(
                 canvas,
