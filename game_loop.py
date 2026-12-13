@@ -9,6 +9,7 @@ import os
 import pygame
 import piece_logic
 from game import Game
+from functools import lru_cache
 
 
 # ---------------------------------------------------------------- layout
@@ -268,6 +269,13 @@ def load_skins():
 
     return skins
 
+@lru_cache(maxsize=None)
+def scaled_image(image, size, dim=False):
+    result = pygame.transform.scale(image, size)
+    if dim:
+        result.fill((85, 85, 85, 255), special_flags=pygame.BLEND_RGBA_MULT)
+    return result
+
 
 # ================================================================ drawing
 
@@ -280,16 +288,7 @@ def paint_cell(screen, rect, piece_type, skin, dim=False):
         print("Missing skin image:", skin_key)
         return
 
-    image = pygame.transform.scale(skin[skin_key], rect.size)
-
-    if dim:
-        image = image.copy()
-        image.fill(
-            (85, 85, 85, 255),
-            special_flags=pygame.BLEND_RGBA_MULT
-        )
-
-    screen.blit(image, rect)
+    screen.blit(scaled_image(skin[skin_key], rect.size, dim), rect)
 
 def draw_block(screen, x, y, color_name, skin):
     if not is_visible(x, y):
@@ -574,7 +573,7 @@ def present(canvas):
 
 # ================================================================ main loop
 
-def run(screen, keybinds=None, skin_name="DogSkin"):
+def run(screen, skin = None, keybinds=None):
     """Run one single-player match."""
 
     keybinds = keybinds or DEFAULT_KEYBINDS
@@ -592,15 +591,7 @@ def run(screen, keybinds=None, skin_name="DogSkin"):
     )
 
     # Load skins after the display has been initialized.
-    all_skins = load_skins()
-
-    if skin_name not in all_skins:
-        raise ValueError(
-            f"Skin '{skin_name}' not found. "
-            f"Available skins: {list(all_skins.keys())}"
-        )
-
-    selected_skin = all_skins[skin_name]
+    selected_skin = skin if skin is not None else next(iter(load_skins().values()))
 
     canvas = pygame.Surface(WINDOW_SIZE)
 
