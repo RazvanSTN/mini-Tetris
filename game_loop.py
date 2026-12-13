@@ -702,9 +702,10 @@ def run(screen, skin = None, keybinds=None):
             )
 
         elif game.game_over:
-            draw_overlay(screen, "GAME OVER", "R restart  |  Esc menu", fonts)
+            draw_overlay(canvas, "GAME OVER", "R restart  |  Esc menu", fonts)
             if printed_score == False:
                 print(game.score)
+                highscore = 0
                 fd = os.open("highscore.txt", os.O_RDWR | os.O_CREAT)
                 highscore_n = os.read(fd, 50).decode()
                 if highscore_n:
@@ -714,15 +715,7 @@ def run(screen, skin = None, keybinds=None):
                     os.write(fd, str.encode(str(game.score)))
                 printed_score = True
                 os.close(fd)
-        pygame.display.flip()
-
-            draw_overlay(
-                canvas,
-                "GAME OVER",
-                "R restart  |  Esc menu",
-                fonts
-            )
-
+        #pygame.display.flip()
         present(canvas)
 
 
