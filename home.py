@@ -145,7 +145,9 @@ while running:
                     selected_skin_index = (selected_skin_index - 1) % len(skin_names)
                 if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     state = "menu"
- 
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            state = "menu"
+
     if state == "menu":
         draw_menu()
     elif state == "options":
