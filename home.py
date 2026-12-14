@@ -5,15 +5,22 @@ import re
 
 pygame.init()
 
-WIDTH = 800
-HEIGHT = 600
+(WIDTH, HEIGHT) = game_loop.WINDOW_SIZE
 
-screen = pygame.display.set_mode((WIDTH, HEIGHT))
+window = pygame.display.set_mode((WIDTH, HEIGHT))
+screen = pygame.Surface((WIDTH, HEIGHT))
 pygame.display.set_caption("My Game")
 clock = pygame.time.Clock()
 
 title_font = pygame.font.Font(None, 96)
 text_font = pygame.font.Font(None, 48) 
+
+keybinds = dict(game_loop.DEFAULT_KEYBINDS)
+waiting_for = None
+warning_text = ""
+
+REBINDABLE = ["left", "right", "soft_drop", "rotate", "hard_drop", "hold", "pause", "restart"]
+key_font = pygame.font.Font(None, 20) 
 
 left_arrow = pygame.Rect(WIDTH // 2 - 180, HEIGHT // 2 - 28, 35, 55)
 right_arrow = pygame.Rect(WIDTH // 2 + 145, HEIGHT // 2 - 28, 35, 55)
@@ -40,7 +47,7 @@ class Button:
         self.font = pygame.font.Font(None, 48)
 
     def draw(self, surface):
-        hovered = self.rect.collidepoint(pygame.mouse.get_pos())
+        hovered = self.rect.collidepoint(canvas_pos(pygame.mouse.get_pos()))
         if hovered:
             colour = self.BTN_HOVER
         else:
@@ -53,7 +60,7 @@ class Button:
         return (
             event.type == pygame.MOUSEBUTTONDOWN
             and event.button == 1
-            and self.rect.collidepoint(event.pos)
+            and self.rect.collidepoint(canvas_pos(event.pos))
         )
 
 
@@ -65,6 +72,9 @@ button = [
 ]
 
 state = "menu"
+
+def canvas_pos(pos):
+    return game_loop.window_to_canvas(pos, (WIDTH, HEIGHT))
 
 def display_name(folder_name):
     name = re.sub(r"^\d+\.", "", folder_name)   # remove the "1." prefix
@@ -79,10 +89,66 @@ def draw_menu():
     for b in button:
         b.draw(screen)
 
+# ================================================================ keybinds
+
+def rebind(keybinds, action, new_key):
+    for other, key in keybinds.items():
+        if key == new_key and other != action:
+            return other
+    keybinds[action] = new_key
+    return None
+
+
+def reset_rect():
+    rect = pygame.Rect(0, 0, 100, 50)
+    rect.center = (WIDTH // 2, HEIGHT - 50)
+    return rect
+
+
+def reset_keybinds():
+    global keybinds
+    keybinds = dict(game_loop.DEFAULT_KEYBINDS)
+
+
+def keybind_rect(index):
+    rect = pygame.Rect(0, 0, 100, 50)
+    rect.center = (WIDTH // 2 + 150, HEIGHT // 2 - 200 + (index - 1) * 60)
+    return rect
+
+
+def draw_keybind(action, index, key, selected):
+    label = text_font.render(action.replace("_", " ").capitalize(), True, WHITE)
+    y = HEIGHT // 2 - 200 + (index - 1) * 60
+    screen.blit(label, label.get_rect(midleft = (WIDTH // 2 - 250, y)))
+
+    rect = keybind_rect(index)
+    pygame.draw.rect(screen, BG_DARK, rect)
+    if selected:
+        pygame.draw.rect(screen, WHITE, rect, 3)
+    text = "..." if selected else pygame.key.name(key).upper()
+    key_label = key_font.render(text, True, WHITE)
+    screen.blit(key_label, key_label.get_rect(center = rect.center))
+    
+    r_rect = reset_rect()
+    pygame.draw.rect(screen, BG_DARK, r_rect)
+
+
 def draw_settings(text):
     screen.fill(BG)
-    msg = text_font.render(text + " (ESC to go back)", True, WHITE)
-    screen.blit(msg, msg.get_rect(center = (WIDTH // 2, HEIGHT // 2 - 200)))
+    msg = text_font.render(text, True, WHITE)
+    screen.blit(msg, msg.get_rect(center = (WIDTH // 2, HEIGHT // 2 - 275)))
+
+    for index, action in enumerate(REBINDABLE, start = 1):
+        draw_keybind(action, index, keybinds[action], action == waiting_for)
+
+    if warning_text:
+        warning = text_font.render(warning_text, True, (255, 120, 120))
+        screen.blit(warning, warning.get_rect(center = (WIDTH // 2, HEIGHT // 2)))
+
+    reset_label = text_font.render("Reset", True, WHITE)
+    screen.blit(reset_label, reset_label.get_rect(center = (WIDTH // 2, HEIGHT - 50)))
+
+# ================================================================ skins
 
 def draw_skin_menu(text):
     screen.fill(BG)
@@ -107,12 +173,12 @@ def draw_skin_menu(text):
 
 
 def start_game():
-    global screen, running
+    global running
     skin = all_skins[skin_names[selected_skin_index]]
-    screen = pygame.display.set_mode(game_loop.WINDOW_SIZE)
-    result = game_loop.run(screen, skin)
+    #screen = pygame.display.set_mode(game_loop.WINDOW_SIZE)
+    result = game_loop.run(screen, skin, keybinds)
 
-    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    #screen = pygame.display.set_mode((WIDTH, HEIGHT))
     pygame.event.clear()
     if result == "quit":
         running = False
@@ -134,9 +200,9 @@ while running:
                         state = b.action
         elif state == "skins":
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if right_arrow.collidepoint(event.pos):
+                if right_arrow.collidepoint(canvas_pos(event.pos)):
                     selected_skin_index = (selected_skin_index + 1) % len(skin_names)
-                if left_arrow.collidepoint(event.pos):
+                if left_arrow.collidepoint(canvas_pos(event.pos)):
                     selected_skin_index = (selected_skin_index - 1) % len(skin_names)
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_RIGHT:
@@ -145,6 +211,33 @@ while running:
                     selected_skin_index = (selected_skin_index - 1) % len(skin_names)
                 if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     state = "menu"
+        elif state == "options":
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pos = canvas_pos(event.pos)
+                waiting_for = None
+                warning_text = ""
+                if reset_rect().collidepoint(pos):
+                    reset_keybinds()
+                for index, action in enumerate(REBINDABLE, start = 1):
+                    if keybind_rect(index).collidepoint(pos):
+                        waiting_for = action
+            elif event.type == pygame.KEYDOWN:
+                if waiting_for is not None:
+                    if event.key == pygame.K_ESCAPE:
+                        waiting_for = None
+                        warning_text = ""
+                    else:
+                        conflict = rebind(keybinds, waiting_for, event.key)
+                        if conflict is None:
+                            waiting_for = None
+                            warning_text = ""
+                        else:
+                            key_name = pygame.key.name(event.key).upper()
+                            warning_text = f"{key_name} is already used"
+                elif event.key == pygame.K_ESCAPE:
+                    state = "menu"
+
+
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             state = "menu"
 
@@ -155,7 +248,7 @@ while running:
     elif state == "skins":
         draw_skin_menu("Skins")
  
-    pygame.display.flip()
+    game_loop.present(screen, BG)
     clock.tick(60)
  
 pygame.quit()
