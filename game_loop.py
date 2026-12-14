@@ -83,6 +83,16 @@ SKINS_DIR = os.path.join(os.path.dirname(__file__), "Skins")
 REQUIRED_PIECES = {"I", "J", "L", "O", "S", "T", "Z"}
 
 
+# ---------------------------------------------------------------- fonts
+
+FONT_PATH = os.path.join(os.path.dirname(__file__), "Fonts", "Roboto-Regular.ttf")
+
+
+# ---------------------------------------------------------------- fonts
+
+HIGHSCORE_FILE = os.path.join(os.path.dirname(__file__), "highscore.txt")
+
+
 # ---------------------------------------------------------------- keybinds
 
 DEFAULT_KEYBINDS = {
@@ -140,8 +150,6 @@ def is_grounded(game):
 
 
 def apply_action(game, action):
-    """Translate a player action into calls on Game."""
-
     if action == "left":
         game.move_left()
 
@@ -167,8 +175,6 @@ def apply_action(game, action):
 
 
 def ghost_cells(game):
-    """Where the current piece would land. Does not modify the game."""
-
     cells = piece_cells(game)
 
     while game.board.is_valid([(x, y - 1) for x, y in cells]):
@@ -176,12 +182,29 @@ def ghost_cells(game):
 
     return cells
 
+def load_highscore():
+    highscore = 0
+    fd = os.open(HIGHSCORE_FILE, os.O_RDWR | os.O_CREAT)
+    try:
+        highscore_n = os.read(fd, 50).decode()
+        if highscore_n:
+            highscore = int(highscore_n)
+    except ValueError:        # the file has something that is not a number
+        highscore = 0
+    finally:
+        os.close(fd)
+    return highscore
+
+def save_highscore(score):
+    fd = os.open(HIGHSCORE_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    try:
+        os.write(fd, str(score).encode())
+    finally:
+        os.close(fd)
 
 # ================================================================ lock delay
 
 class LockDelay:
-    """Timer for a piece resting on the floor or stack."""
-
     def __init__(self, game):
         self.new_piece(game.piece)
 
@@ -191,8 +214,6 @@ class LockDelay:
         self.resets = 0
 
     def update(self, game, dt):
-        """Returns True when the piece should lock now."""
-
         if game.piece is not self.piece:
             self.new_piece(game.piece)
 
@@ -204,16 +225,12 @@ class LockDelay:
         return self.timer >= LOCK_DELAY_MS
 
     def moved(self):
-        """Restart timer after a successful move or rotation."""
-
         if self.resets < MAX_LOCK_RESETS:
             self.timer = 0
             self.resets += 1
 
 
 def perform(game, lock, action):
-    """Apply action plus lock-delay rules."""
-
     if action in ("left", "right", "rotate"):
         was_resting = is_grounded(game)
         before = piece_cells(game)
@@ -230,8 +247,6 @@ def perform(game, lock, action):
 # ================================================================ skins
 
 def load_skins():
-    """Load every skin folder and its PNG images."""
-
     skins = {}
 
     if not os.path.isdir(SKINS_DIR):
@@ -473,7 +488,7 @@ def draw_next(screen, game, fonts, skin):
         )
 
 
-def draw_panel(screen, game, fonts):
+def draw_panel(screen, game, fonts, highscore):
     big, small = fonts
 
     # Score.
@@ -486,6 +501,18 @@ def draw_panel(screen, game, fonts):
 
     screen.blit(
         big.render(str(game.score), True, TEXT),
+        (LEFT_X, y + 24)
+    )
+
+    # Highscore.
+    y = HOLD_BOX.bottom + 95
+    screen.blit(
+        small.render("HIGHSCORE", True, DIM_TEXT),
+        (LEFT_X, y)
+    )
+
+    screen.blit(
+        big.render(str(highscore), True, TEXT),
         (LEFT_X, y + 24)
     )
 
@@ -545,39 +572,34 @@ def draw_overlay(screen, title, subtitle, fonts):
 
 # ================================================================ presenting
 
-def present(canvas):
-    """Show the fixed-size canvas centered on the display."""
-
+def canvas_transform(canvas_size):
     screen = pygame.display.get_surface()
-    screen.fill(BG)
+    sw, sh = screen.get_size()
+    cw, ch = canvas_size
+    scale = min(sw / cw, sh / ch) if SCALE_TO_FIT else 1
+    return scale, (sw - cw * scale) / 2,  (sh - ch * scale) / 2
 
+def window_to_canvas(pos, canvas_size):
+    scale, ox, oy = canvas_transform(canvas_size)
+    return ((pos[0] - ox) / scale, (pos[1] - oy) / scale)
+
+def present(canvas, bg=BG):
+    screen = pygame.display.get_surface()
+    screen.fill(bg)
+
+    scale, ox, oy = canvas_transform(canvas.get_size())
     image = canvas
-
     if SCALE_TO_FIT:
-        scale = min(
-            screen.get_width() / canvas.get_width(),
-            screen.get_height() / canvas.get_height()
-        )
-
-        size = (
-            int(canvas.get_width() * scale),
-            int(canvas.get_height() * scale)
-        )
-
+        size = (int(canvas.get_width() * scale), int(canvas.get_height() * scale))
         image = pygame.transform.smoothscale(canvas, size)
 
-    screen.blit(
-        image,
-        image.get_rect(center=screen.get_rect().center)
-    )
-
+    screen.blit(image, (round(ox), round(oy)))
     pygame.display.flip()
 
 
 # ================================================================ main loop
 
 def run(screen, skin = None, keybinds=None):
-    """Run one single-player match."""
 
     keybinds = keybinds or DEFAULT_KEYBINDS
 
@@ -589,10 +611,10 @@ def run(screen, skin = None, keybinds=None):
     clock = pygame.time.Clock()
 
     fonts = (
-        pygame.font.Font(None, 48),
-        pygame.font.Font(None, 26)
+        pygame.font.Font(FONT_PATH, 38),
+        pygame.font.Font(FONT_PATH, 20)
     )
-
+    
     # Load skins after the display has been initialized.
     selected_skin = skin if skin is not None else next(iter(load_skins().values()))
 
@@ -605,7 +627,8 @@ def run(screen, skin = None, keybinds=None):
     printed_score = False
     gravity_timer = 0
     held = {}
-
+    highscore = load_highscore()
+        
     while True:
         dt = clock.tick(FPS)
         now = pygame.time.get_ticks()
@@ -688,9 +711,7 @@ def run(screen, skin = None, keybinds=None):
         draw_board(canvas, game, selected_skin)
         draw_hold(canvas, game, fonts, selected_skin)
         draw_next(canvas, game, fonts, selected_skin)
-
-        # draw_panel takes only three arguments.
-        draw_panel(canvas, game, fonts)
+        draw_panel(canvas, game, fonts, highscore)
 
         if paused:
 
@@ -704,17 +725,19 @@ def run(screen, skin = None, keybinds=None):
         elif game.game_over:
             draw_overlay(canvas, "GAME OVER", "R restart  |  Esc menu", fonts)
             if printed_score == False:
-                print(game.score)
-                highscore = 0
-                fd = os.open("highscore.txt", os.O_RDWR | os.O_CREAT)
-                highscore_n = os.read(fd, 50).decode()
-                if highscore_n:
-                    highscore = int(highscore_n)
+                #print(game.score)
+                #highscore = 0
+                #fd = os.open("highscore.txt", os.O_RDWR | os.O_CREAT)
+                #highscore_n = os.read(fd, 50).decode()
+                #if highscore_n:
+                #    highscore = int(highscore_n)
                 if game.score > highscore:
-                    os.lseek(fd, 0, os.SEEK_SET)
-                    os.write(fd, str.encode(str(game.score)))
+                    #os.lseek(fd, 0, os.SEEK_SET)
+                    #os.write(fd, str.encode(str(game.score)))
+                    highscore = game.score
+                    save_highscore(highscore)
                 printed_score = True
-                os.close(fd)
+                #os.close(fd)
         #pygame.display.flip()
         present(canvas)
 
