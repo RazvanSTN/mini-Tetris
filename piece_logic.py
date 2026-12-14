@@ -86,10 +86,27 @@ class Piece:
                 pair[1] += offset[1]
         return res
     
-    def rotate(self, board):
+    def new_positions_rotate_reverse(self):
+        if self.type == "I_piece":
+            center_x = sum(b.x for b in self.blocks) / 4
+            center_y = sum(b.y for b in self.blocks) / 4
+            dx, dy = [(-0.5, 0), (0, 0.5), (0.5, 0), (0, -0.5)][self.rotation]
+            center_x += dx
+            center_y += dy
+            res = [[round(center_x + (b.y - center_y)), round(center_y - (b.x - center_x))] for b in self.blocks]
+        else:
+            offset = (self.blocks[0].x, self.blocks[0].y)
+            res = [[b.x - offset[0], b.y - offset[1]] for b in self.blocks]
+            for pair in res:
+                pair[0], pair[1] = -pair[1], pair[0]
+                pair[0] += offset[0]
+                pair[1] += offset[1]
+        return res
+    #direction is 0 if normal rotation, 1 if reverse
+    def rotate(self, board, direction):
         if self.type == "O_piece":
             return False
-        possible_new_positions = self.new_positions_rotate()
+        possible_new_positions = self.new_positions_rotate() if direction == 0 else self.new_positions_rotate_reverse()
         if self.type == "I_piece":
             kick_table = I_KICKS
         else:
@@ -100,6 +117,6 @@ class Piece:
                 for i, b in enumerate(self.blocks):
                     b.x = shifted_positions[i][0]
                     b.y = shifted_positions[i][1]
-                self.rotation = (self.rotation + 1) % 4
+                self.rotation = (self.rotation + 1) % 4 if direction == 0 else (self.rotation - 1 + 4) % 4
                 return True
         return False

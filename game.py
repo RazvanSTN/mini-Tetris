@@ -89,7 +89,11 @@ class Game:
             return (0, False)
 
     def rotate(self):
-        if self.piece.rotate(self.board):
+        if self.piece.rotate(self.board, 0):
+            self.last_move_was_rotation = True
+
+    def rotate_reverse(self):
+        if self.piece.rotate(self.board, 1):
             self.last_move_was_rotation = True
 
     def hold(self):
