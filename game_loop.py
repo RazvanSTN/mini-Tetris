@@ -46,7 +46,10 @@ SCALE_TO_FIT = True
 
 # ---------------------------------------------------------------- timing
 
-GRAVITY_MS = 800
+PIECES_PER_LEVEL = 10
+START_FALL_INTERVAL = 600
+MIN_FALL_INTERVAL = 10
+SPEED_INCREASE = 60
 DAS_MS = 150
 ARR_MS = 50
 SOFT_DROP_MS = 40
@@ -313,7 +316,7 @@ class Announcer:
 
 # ================================================================ announcement detection
 
-def run_tracked(game, announcer, shake, now, action, t_spin_possible=True):
+def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval, t_spin_possible=True):
 
     # Capture the state before the action
     previous = {
@@ -327,7 +330,12 @@ def run_tracked(game, announcer, shake, now, action, t_spin_possible=True):
     action()
     
     if game.piece is previous["piece"]:
-        return
+        return piece_count, fall_interval
+
+    piece_count += 1
+
+    if piece_count % PIECES_PER_LEVEL == 0:
+        fall_interval = max(MIN_FALL_INTERVAL, fall_interval - SPEED_INCREASE)
 
     announcements = []
 
@@ -352,6 +360,8 @@ def run_tracked(game, announcer, shake, now, action, t_spin_possible=True):
         shake.start(now)
 
     announcer.add(announcements, now)
+
+    return piece_count, fall_interval
 
 
 # ================================================================ shake
@@ -757,6 +767,9 @@ def run(screen, skin = None, keybinds=None):
         pygame.font.Font(FONT_PATH, 38),
         pygame.font.Font(FONT_PATH, 20)
     )
+
+    hard_drop_sound = pygame.mixer.Sound("Sounds/hard_drop.wav")
+    hard_drop_sound.set_volume(0.5)
     
     # Load skins after the display has been initialized.
     selected_skin = skin if skin is not None else next(iter(load_skins().values()))
@@ -768,6 +781,12 @@ def run(screen, skin = None, keybinds=None):
 
     announcer = Announcer(LEFT_X, HOLD_BOX.bottom + 170, SIDE_W)
     shake = BoardShake()
+
+    piece_count = 0
+    fall_interval = START_FALL_INTERVAL
+
+    announcer.clear()
+    shake.start_time = None
 
     paused = False
     printed_score = False
@@ -810,9 +829,11 @@ def run(screen, skin = None, keybinds=None):
                 elif action and not paused and not game.game_over:
 
                     if action == "hard_drop":
+                        hard_drop_sound.play()
+                        
                         was_grounded = is_grounded(game)
 
-                        run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), t_spin_possible=was_grounded)
+                        piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded)
                     
                     else:
                         perform(game, lock, action)
@@ -845,7 +866,7 @@ def run(screen, skin = None, keybinds=None):
             # Gravity.
             gravity_timer += dt
 
-            if gravity_timer >= GRAVITY_MS:
+            if gravity_timer >= fall_interval:
 
                 gravity_timer = 0
 
@@ -854,7 +875,7 @@ def run(screen, skin = None, keybinds=None):
 
             # Lock delay.
             if not game.game_over and lock.update(game, dt):
-                run_tracked(game, announcer, shake, now, lambda: game.tick())
+                piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: game.tick(), piece_count, fall_interval)
 
         # ----------------------------------------------------------- draw
 
@@ -886,7 +907,6 @@ def run(screen, skin = None, keybinds=None):
             if printed_score == False:
                 if game.score > highscore:
                     highscore = game.score
-                    announcer.clear()
                     save_highscore(highscore)
                 printed_score = True
         present(canvas)
@@ -897,6 +917,8 @@ def run(screen, skin = None, keybinds=None):
 if __name__ == "__main__":
 
     pygame.init()
+    pygame.mixer.init()
+
     pygame.display.set_caption("Tetris")
 
     window = pygame.display.set_mode(WINDOW_SIZE)
