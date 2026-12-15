@@ -28,9 +28,9 @@ BOARD_X, BOARD_Y = LEFT_X + SIDE_W + 30, 30
 BOARD_W, BOARD_H = COLS * CELL, VISIBLE_ROWS * CELL
 PANEL_X = BOARD_X + BOARD_W + 30
 
-HOLD_BOX = pygame.Rect(
-    LEFT_X, BOARD_Y + 24, SIDE_W, 4 * PREVIEW_CELL + 24
-)
+HOLD_BOX = pygame.Rect(LEFT_X, BOARD_Y + 24, SIDE_W, 4 * PREVIEW_CELL + 24)
+
+#SCORE_BOX = pygame.Rect(LEFT_X, BOARD_Y + 124, SIDE_W, 4 * PREVIEW_CELL + 24)
 
 SLOT_H = 4 * PREVIEW_CELL + 4
 
@@ -46,7 +46,10 @@ SCALE_TO_FIT = True
 
 # ---------------------------------------------------------------- timing
 
-GRAVITY_MS = 800
+PIECES_PER_LEVEL = 10
+START_FALL_INTERVAL = 600
+MIN_FALL_INTERVAL = 10
+SPEED_INCREASE = 60
 DAS_MS = 150
 ARR_MS = 50
 SOFT_DROP_MS = 40
@@ -242,6 +245,153 @@ def perform(game, lock, action):
 
     else:
         apply_action(game, action)
+
+
+# ================================================================ announcer
+
+class Announcer:
+    def __init__(self, x, y, width):
+        self.x = x
+        self.y = y
+        self.width = width
+
+        self.font = pygame.font.Font(FONT_PATH, 28)
+
+        self.messages = []
+
+        self.duration = 1000
+        self.fade_duration = 350
+
+        self.colors = {
+            "TETRIS": (255, 215, 100),
+            "T-SPIN": (120, 200, 255),
+            "BACK TO BACK": (255, 190, 90),
+            "COMBO": (220, 220, 240)
+        }
+
+    def add(self, announcements, now):
+        for message in announcements:
+            color = self.colors.get(message.split(" x")[0], TEXT)
+
+            surface = self.font.render(message, True, color)
+
+            self.messages.append({"surface": surface, "start": now})
+
+        # Prevent excessive messages from accumulating
+        self.messages = self.messages[-4:]
+
+    def draw(self, screen, now):
+        # Remove expired announcements
+        self.messages = [
+            message for message in self.messages
+            if now - message["start"] < self.duration
+        ]
+
+        for i, message in enumerate(self.messages):
+            elapsed = now - message["start"]
+
+            # Calculate fading
+            if elapsed > self.duration - self.fade_duration:
+                alpha = int(
+                    255 * (
+                        self.duration - elapsed
+                    ) / self.fade_duration
+                )
+            else:
+                alpha = 255
+
+            surface = message["surface"]
+            surface.set_alpha(alpha)
+
+            rect = surface.get_rect(
+                centerx=self.x + self.width // 2,
+                top=self.y + i * 22
+            )
+
+            screen.blit(surface, rect)
+
+    def clear(self):
+        self.messages.clear()
+
+
+# ================================================================ announcement detection
+
+def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval, t_spin_possible=True):
+
+    # Capture the state before the action
+    previous = {
+        "piece": game.piece,
+        "score": game.score,
+        "combo": game.combo,
+        "b2b": game.b2b,
+        "t_spin": t_spin_possible and game.is_t_spin()
+    }
+
+    action()
+    
+    if game.piece is previous["piece"]:
+        return piece_count, fall_interval
+
+    piece_count += 1
+
+    if piece_count % PIECES_PER_LEVEL == 0:
+        fall_interval = max(MIN_FALL_INTERVAL, fall_interval - SPEED_INCREASE)
+
+    announcements = []
+
+    score_gained = game.score - previous["score"]
+
+    # Tetris and T-spin
+    if previous["t_spin"]:
+        announcements.append("T-SPIN")
+
+    elif score_gained == 800:
+        announcements.append("TETRIS")
+
+    # Back-to-back
+    if (previous["b2b"] > 0 and game.b2b > previous["b2b"]):
+        announcements.append("B2B")
+
+    # Combo
+    if (game.combo >= 2 and game.combo > previous["combo"]):
+        announcements.append(f"COMBO x{game.combo}")
+
+    if "TETRIS" in announcements or "T-SPIN" in announcements:
+        shake.start(now)
+
+    announcer.add(announcements, now)
+
+    return piece_count, fall_interval
+
+
+# ================================================================ shake
+
+class BoardShake:
+    def __init__(self):
+        self.start_time = None
+        self.duration = 220
+        self.strength = 6
+
+    def start(self, now):
+        self.start_time = now
+
+    def get_offset(self, now):
+        if self.start_time is None:
+            return 0
+
+        elapsed = now - self.start_time
+
+        if elapsed >= self.duration:
+            self.start_time = None
+            return 0
+
+        progress = elapsed / self.duration
+
+        import math
+        offset = math.sin(progress * math.pi * 2) * self.strength
+
+        return round(offset)
+
 
 
 # ================================================================ skins
@@ -516,6 +666,9 @@ def draw_panel(screen, game, fonts, highscore):
         (LEFT_X, y + 24)
     )
 
+    # Multipliers.
+    
+
     # Controls.
     y = NEXT_BOX.bottom + 30
 
@@ -614,6 +767,9 @@ def run(screen, skin = None, keybinds=None):
         pygame.font.Font(FONT_PATH, 38),
         pygame.font.Font(FONT_PATH, 20)
     )
+
+    hard_drop_sound = pygame.mixer.Sound("Sounds/hard_drop.wav")
+    hard_drop_sound.set_volume(0.5)
     
     # Load skins after the display has been initialized.
     selected_skin = skin if skin is not None else next(iter(load_skins().values()))
@@ -623,12 +779,21 @@ def run(screen, skin = None, keybinds=None):
     game = Game()
     lock = LockDelay(game)
 
+    announcer = Announcer(LEFT_X, HOLD_BOX.bottom + 170, SIDE_W)
+    shake = BoardShake()
+
+    piece_count = 0
+    fall_interval = START_FALL_INTERVAL
+
+    announcer.clear()
+    shake.start_time = None
+
     paused = False
     printed_score = False
     gravity_timer = 0
     held = {}
     highscore = load_highscore()
-        
+    
     while True:
         dt = clock.tick(FPS)
         now = pygame.time.get_ticks()
@@ -663,7 +828,15 @@ def run(screen, skin = None, keybinds=None):
 
                 elif action and not paused and not game.game_over:
 
-                    perform(game, lock, action)
+                    if action == "hard_drop":
+                        hard_drop_sound.play()
+                        
+                        was_grounded = is_grounded(game)
+
+                        piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded)
+                    
+                    else:
+                        perform(game, lock, action)
 
                     if action in REPEAT_INTERVALS:
                         held[action] = now + DAS_MS
@@ -693,7 +866,7 @@ def run(screen, skin = None, keybinds=None):
             # Gravity.
             gravity_timer += dt
 
-            if gravity_timer >= GRAVITY_MS:
+            if gravity_timer >= fall_interval:
 
                 gravity_timer = 0
 
@@ -702,16 +875,23 @@ def run(screen, skin = None, keybinds=None):
 
             # Lock delay.
             if not game.game_over and lock.update(game, dt):
-                game.tick()
+                piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: game.tick(), piece_count, fall_interval)
 
         # ----------------------------------------------------------- draw
 
         canvas.fill(BG)
 
-        draw_board(canvas, game, selected_skin)
+        shake_offset = shake.get_offset(now)
+
+        board_layer = pygame.Surface(canvas.get_size(), pygame.SRCALPHA)
+
+        draw_board(board_layer, game, selected_skin)
+        canvas.blit(board_layer, (0, shake_offset))
+
         draw_hold(canvas, game, fonts, selected_skin)
         draw_next(canvas, game, fonts, selected_skin)
         draw_panel(canvas, game, fonts, highscore)
+        announcer.draw(canvas, now)
 
         if paused:
 
@@ -725,20 +905,10 @@ def run(screen, skin = None, keybinds=None):
         elif game.game_over:
             draw_overlay(canvas, "GAME OVER", "R restart  |  Esc menu", fonts)
             if printed_score == False:
-                #print(game.score)
-                #highscore = 0
-                #fd = os.open("highscore.txt", os.O_RDWR | os.O_CREAT)
-                #highscore_n = os.read(fd, 50).decode()
-                #if highscore_n:
-                #    highscore = int(highscore_n)
                 if game.score > highscore:
-                    #os.lseek(fd, 0, os.SEEK_SET)
-                    #os.write(fd, str.encode(str(game.score)))
                     highscore = game.score
                     save_highscore(highscore)
                 printed_score = True
-                #os.close(fd)
-        #pygame.display.flip()
         present(canvas)
 
 
@@ -747,6 +917,8 @@ def run(screen, skin = None, keybinds=None):
 if __name__ == "__main__":
 
     pygame.init()
+    pygame.mixer.init()
+
     pygame.display.set_caption("Tetris")
 
     window = pygame.display.set_mode(WINDOW_SIZE)
