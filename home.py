@@ -19,7 +19,7 @@ keybinds = dict(game_loop.DEFAULT_KEYBINDS)
 waiting_for = None
 warning_text = ""
 
-REBINDABLE = ["left", "right", "soft_drop", "rotate", "hard_drop", "hold", "pause", "restart"]
+REBINDABLE = ["left", "right", "soft_drop", "rotate", "rotate reverse", "hard_drop", "hold", "pause", "restart"]
 key_font = pygame.font.Font(None, 20) 
 
 left_arrow = pygame.Rect(WIDTH // 2 - 180, HEIGHT // 2 - 28, 35, 55)

@@ -30,8 +30,6 @@ PANEL_X = BOARD_X + BOARD_W + 30
 
 HOLD_BOX = pygame.Rect(LEFT_X, BOARD_Y + 24, SIDE_W, 4 * PREVIEW_CELL + 24)
 
-#SCORE_BOX = pygame.Rect(LEFT_X, BOARD_Y + 124, SIDE_W, 4 * PREVIEW_CELL + 24)
-
 SLOT_H = 4 * PREVIEW_CELL + 4
 
 NEXT_BOX = pygame.Rect(
@@ -91,7 +89,7 @@ REQUIRED_PIECES = {"I", "J", "L", "O", "S", "T", "Z"}
 FONT_PATH = os.path.join(os.path.dirname(__file__), "Fonts", "Roboto-Regular.ttf")
 
 
-# ---------------------------------------------------------------- fonts
+# ---------------------------------------------------------------- highscore
 
 HIGHSCORE_FILE = os.path.join(os.path.dirname(__file__), "highscore.txt")
 
@@ -103,6 +101,7 @@ DEFAULT_KEYBINDS = {
     "right": pygame.K_RIGHT,
     "soft_drop": pygame.K_DOWN,
     "rotate": pygame.K_UP,
+    "rotate reverse": pygame.K_z,
     "hard_drop": pygame.K_SPACE,
     "hold": pygame.K_c,
     "pause": pygame.K_p,
@@ -165,6 +164,9 @@ def apply_action(game, action):
 
     elif action == "rotate":
         game.rotate()
+
+    elif action == "reverse_rotate":
+        game.rotate_reverse()
 
     elif action == "hold":
         game.hold()
@@ -234,7 +236,7 @@ class LockDelay:
 
 
 def perform(game, lock, action):
-    if action in ("left", "right", "rotate"):
+    if action in ("left", "right", "rotate", "rotate reverse"):
         was_resting = is_grounded(game)
         before = piece_cells(game)
 
@@ -259,26 +261,42 @@ class Announcer:
 
         self.messages = []
 
+        self.status_messages = []
+
         self.duration = 1000
-        self.fade_duration = 350
+        self.fade_duration = 700
 
         self.colors = {
-            "TETRIS": (255, 215, 100),
-            "T-SPIN": (120, 200, 255),
-            "BACK TO BACK": (255, 190, 90),
+            "TETRIS": (0, 200, 240),
+            "T-SPIN": (160, 40, 220),
+            "B2B": (255, 215, 100),
             "COMBO": (220, 220, 240)
         }
 
     def add(self, announcements, now):
         for message in announcements:
-            color = self.colors.get(message.split(" x")[0], TEXT)
-
+            color = self.colors.get(message, TEXT)
             surface = self.font.render(message, True, color)
 
             self.messages.append({"surface": surface, "start": now})
 
         # Prevent excessive messages from accumulating
         self.messages = self.messages[-4:]
+
+    def update_status(self, combo, b2b):
+        self.status_messages.clear()
+
+        if combo >= 2:
+            message = f"COMBO x{combo}"
+            color = self.colors["COMBO"]
+            surface = self.font.render(message, True, color)
+            self.status_messages.append(surface)
+
+        if b2b >= 2:
+            message = f"B2B x{b2b}"
+            color = self.colors["B2B"]
+            surface = self.font.render(message, True, color)
+            self.status_messages.append(surface)
 
     def draw(self, screen, now):
         # Remove expired announcements
@@ -287,31 +305,35 @@ class Announcer:
             if now - message["start"] < self.duration
         ]
 
-        for i, message in enumerate(self.messages):
+        y_offset = 0
+
+        for surface in self.status_messages:
+            rect = surface.get_rect(centerx = self.x + self.width // 2, top = self.y + y_offset)
+            screen.blit(surface, rect)
+            y_offset += 36 #make constant?
+
+        for message in self.messages:
             elapsed = now - message["start"]
 
-            # Calculate fading
-            if elapsed > self.duration - self.fade_duration:
-                alpha = int(
-                    255 * (
-                        self.duration - elapsed
-                    ) / self.fade_duration
-                )
+            if elapsed > self.duration - self.fade_duration:                       
+               alpha = int(
+                   255 * (
+                       self.duration - elapsed
+                   ) / self.fade_duration
+               )
             else:
                 alpha = 255
 
             surface = message["surface"]
             surface.set_alpha(alpha)
 
-            rect = surface.get_rect(
-                centerx=self.x + self.width // 2,
-                top=self.y + i * 22
-            )
-
+            rect = surface.get_rect(centerx = self.x + self.width // 2, top = self.y + y_offset)
             screen.blit(surface, rect)
+            y_offset += 36
 
     def clear(self):
         self.messages.clear()
+        self.status_messages.clear()
 
 
 # ================================================================ announcement detection
@@ -348,13 +370,7 @@ def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval,
     elif score_gained == 800:
         announcements.append("TETRIS")
 
-    # Back-to-back
-    if (previous["b2b"] > 0 and game.b2b > previous["b2b"]):
-        announcements.append("B2B")
-
-    # Combo
-    if (game.combo >= 2 and game.combo > previous["combo"]):
-        announcements.append(f"COMBO x{game.combo}")
+    announcer.update_status(game.combo, game.b2b)
 
     if "TETRIS" in announcements or "T-SPIN" in announcements:
         shake.start(now)
@@ -680,6 +696,7 @@ def draw_panel(screen, game, fonts, highscore):
     lines = [
         "Left/Right  move",
         "Up          rotate",
+        "Z           rotate reverse",
         "Down        soft drop",
         "Space       hard drop",
         "C           hold",
@@ -769,7 +786,7 @@ def run(screen, skin = None, keybinds=None):
     )
 
     hard_drop_sound = pygame.mixer.Sound("Sounds/hard_drop.wav")
-    hard_drop_sound.set_volume(0.5)
+    hard_drop_sound.set_volume(0.1)
     
     # Load skins after the display has been initialized.
     selected_skin = skin if skin is not None else next(iter(load_skins().values()))
@@ -829,11 +846,9 @@ def run(screen, skin = None, keybinds=None):
                 elif action and not paused and not game.game_over:
 
                     if action == "hard_drop":
-                        hard_drop_sound.play()
-                        
                         was_grounded = is_grounded(game)
-
                         piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded)
+                        hard_drop_sound.play()
                     
                     else:
                         perform(game, lock, action)
