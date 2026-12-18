@@ -101,7 +101,7 @@ DEFAULT_KEYBINDS = {
     "right": pygame.K_RIGHT,
     "soft_drop": pygame.K_DOWN,
     "rotate": pygame.K_UP,
-    "rotate reverse": pygame.K_z,
+    "rotate_reverse": pygame.K_z,
     "hard_drop": pygame.K_SPACE,
     "hold": pygame.K_c,
     "pause": pygame.K_p,
@@ -165,7 +165,7 @@ def apply_action(game, action):
     elif action == "rotate":
         game.rotate()
 
-    elif action == "reverse_rotate":
+    elif action == "rotate_reverse":
         game.rotate_reverse()
 
     elif action == "hold":
@@ -236,7 +236,7 @@ class LockDelay:
 
 
 def perform(game, lock, action):
-    if action in ("left", "right", "rotate", "rotate reverse"):
+    if action in ("left", "right", "rotate", "rotate_reverse"):
         was_resting = is_grounded(game)
         before = piece_cells(game)
 
