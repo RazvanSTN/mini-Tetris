@@ -847,8 +847,11 @@ def run(screen, skin = None, keybinds=None):
         pygame.font.Font(FONT_PATH, 20)
     )
 
-    hard_drop_sound = pygame.mixer.Sound("Sounds/hard_drop.wav")
-    hard_drop_sound.set_volume(0.1)
+    hard_drop_sound = None
+    if pygame.mixer.get_init():
+        sound_path = os.path.join(os.path.dirname(__file__), "Sounds", "hard_drop.wav")
+        hard_drop_sound = pygame.mixer.Sound(sound_path)
+        hard_drop_sound.set_volume(0.1)
     
     # Load skins after the display has been initialized.
     selected_skin = skin if skin is not None else next(iter(load_skins().values()))
@@ -895,7 +898,7 @@ def run(screen, skin = None, keybinds=None):
                         menu_selected = (menu_selected - 1) % options_count
                     elif event.key == pygame.K_DOWN:
                         menu_selected = (menu_selected + 1) % options_count
-                    elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                    elif event.key == pygame.K_RETURN:
 
                         if game_over:
                             if menu_selected == 0:
@@ -948,7 +951,8 @@ def run(screen, skin = None, keybinds=None):
                         if action == "hard_drop":
                             was_grounded = is_grounded(game)
                             piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded)
-                            hard_drop_sound.play()
+                            if hard_drop_sound:
+                                hard_drop_sound.play()
 
                         else:
                             perform(game, lock, action)
