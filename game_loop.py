@@ -77,6 +77,7 @@ BLOCK_COLORS = {
 
 FALLBACK_COLOR = (150, 150, 150)
 
+SOUND_VOLUME = 0.1
 
 # ---------------------------------------------------------------- skins
 
@@ -113,7 +114,6 @@ REPEAT_INTERVALS = {
     "right": ARR_MS,
     "soft_drop": SOFT_DROP_MS,
 }
-
 
 highscore = 0
 
@@ -185,6 +185,9 @@ def ghost_cells(game):
         cells = [(x, y - 1) for x, y in cells]
 
     return cells
+
+
+# ================================================================ highscore
 
 def load_highscore():
     highscore = 0
@@ -354,8 +357,6 @@ class Announcer:
 # ================================================================ announcement detection
 
 def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval, t_spin_possible=True):
-
-    # Capture the state before the action
     previous = {
         "piece": game.piece,
         "score": game.score,
@@ -378,8 +379,6 @@ def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval,
     announcements = []
 
     lines_cleared = (previous["occupied"] + len(previous["piece"].blocks) - len(game.board.occupied_cells)) // COLS
-
-    score_gained = game.score - previous["score"]
 
     # Tetris and T-spin
     if previous["t_spin"] and lines_cleared > 0:
@@ -851,7 +850,7 @@ def run(screen, skin = None, keybinds=None):
     if pygame.mixer.get_init():
         sound_path = os.path.join(os.path.dirname(__file__), "Sounds", "hard_drop.wav")
         hard_drop_sound = pygame.mixer.Sound(sound_path)
-        hard_drop_sound.set_volume(0.1)
+        hard_drop_sound.set_volume(SOUND_VOLUME)
     
     # Load skins after the display has been initialized.
     selected_skin = skin if skin is not None else next(iter(load_skins().values()))
