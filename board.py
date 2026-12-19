@@ -41,7 +41,13 @@ class Board:
         return ncleared
 
     def add_garbage(self, lines):
-        hole = random.randint(1, 10)
+        heights = {x: 0 for x in range(1, 11)}
+        for x, y, _ in self.occupied_cells:
+            heights[x] = max(heights[x], y)
+
+        lowest = min(heights.values())
+        hole = random.choice([x for x, h in heights.items() if h == lowest])
+        
         for block in self.occupied_cells:
             block[1] += lines
         for y in range(1, lines + 1):

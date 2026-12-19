@@ -1,9 +1,11 @@
 import sys
 import pygame
-import game_loop
-import multiplayer
 import re
 import os
+import random
+import game_loop
+import multiplayer
+
 os.environ["SDL_VIDEO_WINDOW_POS"] = "0,0"
 
 pygame.init()
@@ -108,7 +110,7 @@ class TextField:
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             self.focused = self.rect.collidepoint(canvas_pos(event.pos))
         elif event.type == pygame.KEYDOWN and self.focused:
-            if event.key == pygame.K_ESCAPE:
+            if event.key == pygame.K_BACKSPACE:
                 self.text = self.text[:-1]
             elif event.unicode and event.unicode in self.chars and len(self.text) < self.max_len:
                 self.text += event.unicode  
@@ -139,6 +141,7 @@ host_confirm = Button("Start hosting", (WIDTH // 2, HEIGHT // 2 + 100), "confirm
 join_confirm = Button("Connect", (WIDTH // 2, HEIGHT // 2 + 120), "confirm_join")
 
 conn = None
+is_host = False
 status_text = ""
 error_text = ""
 
@@ -155,8 +158,19 @@ def close_connection():
         conn.close()
         conn = None
 
+def start_multiplayer(seed):
+    global running, state
+    skin = all_skins[skin_names[selected_skin_index]]
+    result = game_loop.run(screen, skin, keybinds, conn=conn, seed=seed)
+    pygame.event.clear()
+    close_connection()
+    state = "menu"
+    if result == "quit":
+        running = False
+
 def start_host():
-    global conn, state, status_text, error_text
+    global conn, is_host, state, status_text, error_text
+    is_host = True
     port = parse_port(host_port_field.text)
     if port is None:
         error_text = "Incorrect port"
@@ -175,9 +189,10 @@ def start_host():
     state = "lobby"
 
 def start_join():
-    global conn, state, status_text, error_text
+    global conn, is_host, state, status_text, error_text
+    is_host = False
     port = parse_port(join_port_field.text)
-    if port is None or not join_port_field.text:
+    if port is None or not join_ip_field.text:
         error_text = "Enter an IP and a port"
         return
     conn = multiplayer.Connection.join(join_ip_field.text, port)
@@ -346,11 +361,11 @@ def set_volume_from_x(x):
     volume = (x - SLIDER_RECT.left) / SLIDER_RECT.width
     volume = max(0.0, min(1.0, volume))
     muted = False
-    apply_volume
+    apply_volume()
 
 def draw_sounds_menu(text):
     screen.fill(BG)
-    msg = text_font.render(text + " (ESC to go bac)", True, WHITE)
+    msg = text_font.render(text + " (ESC to go back)", True, WHITE)
     screen.blit(msg, msg.get_rect(center = (WIDTH // 2, HEIGHT // 2 - 275)))
 
     shown = 0 if muted else volume
@@ -494,6 +509,19 @@ while running:
             close_connection()
             error_text = "Connection lost"
             state = "multiplayer"
+        elif conn.status == "connected":
+            if is_host:
+                seed = random.getrandbits(32)
+                conn.send({"type": "start", "seed": seed})
+                start_multiplayer(seed)
+            else:
+                messages = conn.poll()
+                for i, msg in enumerate(messages):
+                    if msg.get("type") == "start":
+                        for later in messages[i + 1:]:
+                            conn.incoming.put(later)
+                        start_multiplayer(msg["seed"])
+                        break
 
     if state == "menu":
         draw_menu()

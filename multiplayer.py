@@ -62,7 +62,7 @@ class Connection:
 
     def connect_thread(self, ip, port):
         try:
-            sock = self.start(socket.create_connection((ip, port)))
+            sock = socket.create_connection((ip, port), timeout=5)
         except OSError:
             self.status = "failed"
             return
