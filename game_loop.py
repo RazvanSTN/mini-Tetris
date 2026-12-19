@@ -104,9 +104,7 @@ DEFAULT_KEYBINDS = {
     "rotate_reverse": pygame.K_z,
     "hard_drop": pygame.K_SPACE,
     "hold": pygame.K_c,
-    "pause": pygame.K_p,
-    "restart": pygame.K_r,
-    "menu": pygame.K_ESCAPE,
+    "pause": pygame.K_ESCAPE,
 }
 
 REPEAT_INTERVALS = {
@@ -207,6 +205,13 @@ def save_highscore(score):
     finally:
         os.close(fd)
 
+def update_highscore(score, current_highscore):
+    if score > current_highscore:
+        current_highscore = score
+        save_highscore(current_highscore)
+    return current_highscore
+
+
 # ================================================================ lock delay
 
 class LockDelay:
@@ -275,10 +280,22 @@ class Announcer:
 
     def add(self, announcements, now):
         for message in announcements:
-            color = self.colors.get(message, TEXT)
-            surface = self.font.render(message, True, color)
+            if message.startswith("T_SPIN"):
+                _, spin_type = message.split("_SPIN", 1)
 
-            self.messages.append({"surface": surface, "start": now})
+                first = self.font.render(
+                    "T-SPIN", True, self.colors["T-SPIN"]
+                )
+                second = self.font.render(
+                    spin_type, True, TEXT
+                )
+
+                surfaces = [first, second]
+                
+            else:
+                surface = self.font.render(message, True, self.colors.get(message, TEXT))
+                surfaces = [surface]
+            self.messages.append({"surfaces": surfaces, "start": now})
 
         # Prevent excessive messages from accumulating
         self.messages = self.messages[-4:]
@@ -310,26 +327,23 @@ class Announcer:
         for surface in self.status_messages:
             rect = surface.get_rect(centerx = self.x + self.width // 2, top = self.y + y_offset)
             screen.blit(surface, rect)
-            y_offset += 36 #make constant?
+            y_offset += 32 #make constant?
 
         for message in self.messages:
             elapsed = now - message["start"]
 
             if elapsed > self.duration - self.fade_duration:                       
                alpha = int(
-                   255 * (
-                       self.duration - elapsed
-                   ) / self.fade_duration
+                   255 * (self.duration - elapsed) / self.fade_duration
                )
             else:
                 alpha = 255
 
-            surface = message["surface"]
-            surface.set_alpha(alpha)
-
-            rect = surface.get_rect(centerx = self.x + self.width // 2, top = self.y + y_offset)
-            screen.blit(surface, rect)
-            y_offset += 36
+            for surface in message["surfaces"]:
+                surface.set_alpha(alpha)
+                rect = surface.get_rect(centerx = self.x + self.width // 2, top = self.y + y_offset)
+                screen.blit(surface, rect)
+                y_offset += 32
 
     def clear(self):
         self.messages.clear()
@@ -346,7 +360,8 @@ def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval,
         "score": game.score,
         "combo": game.combo,
         "b2b": game.b2b,
-        "t_spin": t_spin_possible and game.is_t_spin()
+        "t_spin": t_spin_possible and game.is_t_spin(),
+        "occupied": len(game.board.occupied_cells)
     }
 
     action()
@@ -361,18 +376,29 @@ def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval,
 
     announcements = []
 
+    lines_cleared = (previous["occupied"] + len(previous["piece"].blocks) - len(game.board.occupied_cells)) // COLS
+
     score_gained = game.score - previous["score"]
 
     # Tetris and T-spin
-    if previous["t_spin"]:
-        announcements.append("T-SPIN")
+    if previous["t_spin"] and lines_cleared > 0:
+        t_spin_names = {
+            1: "T_SPIN SINGLE",
+            2: "T_SPIN DOUBLE",
+            3: "T_SPIN TRIPLE"
+        }
 
-    elif score_gained == 800:
+        t_spin_type = t_spin_names.get(lines_cleared)
+
+        if t_spin_type:
+            announcements.append(t_spin_type)
+
+    elif lines_cleared == 4:
         announcements.append("TETRIS")
 
     announcer.update_status(game.combo, game.b2b)
 
-    if "TETRIS" in announcements or "T-SPIN" in announcements:
+    if announcements:
         shake.start(now)
 
     announcer.add(announcements, now)
@@ -700,8 +726,7 @@ def draw_panel(screen, game, fonts, highscore):
         "Down        soft drop",
         "Space       hard drop",
         "C           hold",
-        "P  pause    R  restart",
-        "Esc  menu",
+        "Esc         pause menu",
     ]
 
     for i, line in enumerate(lines):
@@ -739,6 +764,32 @@ def draw_overlay(screen, title, subtitle, fonts):
         subtitle_surface.get_rect(center=(cx, cy + 20))
     )
 
+def draw_pause_menu(screen, fonts, selected, game_over=False):
+    big, small = fonts
+
+    shade = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
+    shade.fill((0,0,0,190))
+    screen.blit(shade, (0,0))
+
+    cx = BOARD_X + BOARD_W // 2
+    cy = BOARD_Y + BOARD_H // 2
+
+    title_text = "GAME OVER" if game_over else "PAUSED"
+    title = big.render(title_text, True, TEXT)
+    screen.blit(title, title.get_rect(center = (cx, cy - 100)))
+
+    options = ["RESTART", "HOME"] if game_over else ["RESUME", "RESTART", "HOME"]
+
+    for i, option in enumerate(options):
+        color = (255, 215, 100) if i == selected else TEXT
+
+        prefix = "> " if i == selected else " "
+        surface = small.render(prefix + option, True, color)
+
+        screen.blit(surface, surface.get_rect(center = (cx, cy - 30 + i * 45)))
+
+    hint = small.render("UP/DOWN to select | ENTER to confirm", True, DIM_TEXT)
+    screen.blit(hint, hint.get_rect(center = (cx, cy + 120)))
 
 # ================================================================ presenting
 
@@ -769,6 +820,13 @@ def present(canvas, bg=BG):
 
 # ================================================================ main loop
 
+def reset_game():
+    game = Game()
+    lock = LockDelay(game)
+
+    return game, lock
+
+
 def run(screen, skin = None, keybinds=None):
 
     keybinds = keybinds or DEFAULT_KEYBINDS
@@ -793,8 +851,7 @@ def run(screen, skin = None, keybinds=None):
 
     canvas = pygame.Surface(WINDOW_SIZE)
 
-    game = Game()
-    lock = LockDelay(game)
+    game, lock = reset_game()
 
     announcer = Announcer(LEFT_X, HOLD_BOX.bottom + 170, SIDE_W)
     shake = BoardShake()
@@ -806,6 +863,7 @@ def run(screen, skin = None, keybinds=None):
     shake.start_time = None
 
     paused = False
+    menu_selected = 0
     printed_score = False
     gravity_timer = 0
     held = {}
@@ -820,41 +878,79 @@ def run(screen, skin = None, keybinds=None):
         for event in pygame.event.get():
 
             if event.type == pygame.QUIT:
+                highscore = update_highscore(game.score, highscore)
                 return "quit"
 
             if event.type == pygame.KEYDOWN:
 
-                action = key_to_action.get(event.key)
+                if paused or game.game_over:
+                    game_over = game.game_over
+                    options_count = 2 if game_over else 3
 
-                if action == "menu":
-                    return "menu"
+                    if event.key == pygame.K_UP:
+                        menu_selected = (menu_selected - 1) % options_count
+                    elif event.key == pygame.K_DOWN:
+                        menu_selected = (menu_selected + 1) % options_count
+                    elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
 
-                if action == "restart":
-                    game = Game()
-                    lock = LockDelay(game)
-                    paused = False
-                    gravity_timer = 0
-                    held = {}
+                        if game_over:
+                            if menu_selected == 0:
+                                highscore = update_highscore(game.score, highscore)
+                                game, lock = reset_game()
+                                paused = False
+                                menu_selected = 0
+                                gravity_timer = 0
+                                held.clear()
+                                piece_count = 0
+                                fall_interval = START_FALL_INTERVAL
+                                announcer.clear()
+                                shake.start_time = None
 
-                    game, paused, printed_score, gravity_timer, held = Game(), False, False, 0, {}
-                elif action == "pause":
+                            elif menu_selected == 1:
+                                highscore = update_highscore(game.score, highscore)
+                                return "menu"
+                        else:
+                            if menu_selected == 0:
+                                paused = False
+                            elif menu_selected == 1:
+                                highscore = update_highscore(game.score, highscore)
+                                game, lock = reset_game()
+                                paused = False
+                                menu_selected = 0
+                                gravity_timer = 0
+                                held.clear()
+                                piece_count = 0
+                                fall_interval = START_FALL_INTERVAL
+                                announcer.clear()
+                                shake.start_time = None
+                                
+                            elif menu_selected == 2:
+                                highscore = update_highscore(game.score, highscore)
+                                return "menu"
+                        
+                    elif event.key == pygame.K_ESCAPE:
+                        paused = False
+                else:
+                    action = key_to_action.get(event.key)
 
-                    if not game.game_over:
-                        paused = not paused
-                        held.clear()
+                    if action == "pause":
 
-                elif action and not paused and not game.game_over:
+                        if not game.game_over:
+                            paused = not paused
+                            held.clear()
 
-                    if action == "hard_drop":
-                        was_grounded = is_grounded(game)
-                        piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded)
-                        hard_drop_sound.play()
-                    
-                    else:
-                        perform(game, lock, action)
+                    elif action and not paused and not game.game_over:
 
-                    if action in REPEAT_INTERVALS:
-                        held[action] = now + DAS_MS
+                        if action == "hard_drop":
+                            was_grounded = is_grounded(game)
+                            piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded)
+                            hard_drop_sound.play()
+
+                        else:
+                            perform(game, lock, action)
+
+                        if action in REPEAT_INTERVALS:
+                            held[action] = now + DAS_MS
 
             elif event.type == pygame.KEYUP:
 
@@ -909,21 +1005,13 @@ def run(screen, skin = None, keybinds=None):
         announcer.draw(canvas, now)
 
         if paused:
-
-            draw_overlay(
-                canvas,
-                "PAUSED",
-                "press P to resume",
-                fonts
-            )
+            draw_pause_menu(canvas, fonts, menu_selected)
 
         elif game.game_over:
-            draw_overlay(canvas, "GAME OVER", "R restart  |  Esc menu", fonts)
             if printed_score == False:
-                if game.score > highscore:
-                    highscore = game.score
-                    save_highscore(highscore)
+                highscore = update_highscore(game.score, highscore)
                 printed_score = True
+            draw_pause_menu(canvas, fonts, menu_selected, game_over=True)
         present(canvas)
 
 
