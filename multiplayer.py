@@ -61,7 +61,13 @@ class Connection:
         return conn
 
     def connect_thread(self, ip, port):
-        self.start(socket.create_connection((ip, port)))
+        try:
+            sock = socket.create_connection((ip, port), timeout=5)
+        except OSError:
+            self.status = "failed"
+            return
+        sock.settimeout(None)
+        self.start(sock)
 
     @classmethod
     def join(clas, ip, port=5555 ):
