@@ -207,6 +207,7 @@ def save_highscore(score):
     finally:
         os.close(fd)
 
+
 # ================================================================ lock delay
 
 class LockDelay:
@@ -275,10 +276,22 @@ class Announcer:
 
     def add(self, announcements, now):
         for message in announcements:
-            color = self.colors.get(message, TEXT)
-            surface = self.font.render(message, True, color)
+            if message.startswith("T_SPIN"):
+                _, spin_type = message.split("_SPIN", 1)
 
-            self.messages.append({"surface": surface, "start": now})
+                first = self.font.render(
+                    "T-SPIN", True, self.colors["T-SPIN"]
+                )
+                second = self.font.render(
+                    spin_type, True, TEXT
+                )
+
+                surfaces = [first, second]
+                
+            else:
+                surface = self.font.render(message, True, self.colors.get(message, TEXT))
+                surfaces = [surface]
+            self.messages.append({"surfaces": surfaces, "start": now})
 
         # Prevent excessive messages from accumulating
         self.messages = self.messages[-4:]
@@ -310,26 +323,23 @@ class Announcer:
         for surface in self.status_messages:
             rect = surface.get_rect(centerx = self.x + self.width // 2, top = self.y + y_offset)
             screen.blit(surface, rect)
-            y_offset += 36 #make constant?
+            y_offset += 32 #make constant?
 
         for message in self.messages:
             elapsed = now - message["start"]
 
             if elapsed > self.duration - self.fade_duration:                       
                alpha = int(
-                   255 * (
-                       self.duration - elapsed
-                   ) / self.fade_duration
+                   255 * (self.duration - elapsed) / self.fade_duration
                )
             else:
                 alpha = 255
 
-            surface = message["surface"]
-            surface.set_alpha(alpha)
-
-            rect = surface.get_rect(centerx = self.x + self.width // 2, top = self.y + y_offset)
-            screen.blit(surface, rect)
-            y_offset += 36
+            for surface in message["surfaces"]:
+                surface.set_alpha(alpha)
+                rect = surface.get_rect(centerx = self.x + self.width // 2, top = self.y + y_offset)
+                screen.blit(surface, rect)
+                y_offset += 32
 
     def clear(self):
         self.messages.clear()
@@ -346,7 +356,8 @@ def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval,
         "score": game.score,
         "combo": game.combo,
         "b2b": game.b2b,
-        "t_spin": t_spin_possible and game.is_t_spin()
+        "t_spin": t_spin_possible and game.is_t_spin(),
+        "occupied": len(game.board.occupied_cells)
     }
 
     action()
@@ -361,18 +372,29 @@ def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval,
 
     announcements = []
 
+    lines_cleared = (previous["occupied"] + len(previous["piece"].blocks) - len(game.board.occupied_cells)) // COLS
+
     score_gained = game.score - previous["score"]
 
     # Tetris and T-spin
-    if previous["t_spin"]:
-        announcements.append("T-SPIN")
+    if previous["t_spin"] and lines_cleared > 0:
+        t_spin_names = {
+            1: "T_SPIN SINGLE",
+            2: "T_SPIN DOUBLE",
+            3: "T_SPIN TRIPLE"
+        }
 
-    elif score_gained == 800:
+        t_spin_type = t_spin_names.get(lines_cleared)
+
+        if t_spin_type:
+            announcements.append(t_spin_type)
+
+    elif lines_cleared == 4:
         announcements.append("TETRIS")
 
     announcer.update_status(game.combo, game.b2b)
 
-    if "TETRIS" in announcements or "T-SPIN" in announcements:
+    if announcements:
         shake.start(now)
 
     announcer.add(announcements, now)
