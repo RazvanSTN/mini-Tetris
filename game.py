@@ -35,6 +35,8 @@ class Game:
         self.last_move_was_rotation = False
         self.combo = 0
         self.b2b = 0
+        self.pending_garbage = 0
+        self.garbage_out = 0
 
     def get_piece(self):
         if not self.bag:
@@ -79,6 +81,19 @@ class Game:
                 self.b2b = self.b2b + 1 if difficult else 0        
             else:
                 self.combo = 0
+
+            # multiplayer section
+            cancelled_garbage = min(lines_sent, self.pending_garbage)
+            self.pending_garbage -= cancelled_garbage
+            self.garbage_out += lines_sent - cancelled_garbage
+
+            if nlines == 0 and self.pending_garbage > 0:
+                self.board.add_garbage(self.pending_garbage)
+                self.pending_garbage = 0
+                if any(cell[1] > 20 for cell in self.board.occupied_cells):
+                    self.game_over = True
+                    return (lines_sent, True)
+
             self.get_next_piece()
             # if next piece has invalid starting positions, end game 
             if not self.board.is_valid([(b.x, b.y) for b in self.piece.blocks]):
@@ -119,3 +134,6 @@ class Game:
         while self.piece.move("down", self.board):
             self.last_move_was_rotation = False
         return self.tick()
+
+    def receive_garbage(self, n):
+        self.pending_garbage += n

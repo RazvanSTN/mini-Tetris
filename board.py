@@ -1,3 +1,7 @@
+import random
+
+GARBAGE_COLOR = "gray"
+
 class Board:
     def __init__(self):
         self.occupied_cells = []
@@ -35,3 +39,12 @@ class Board:
         for block in self.occupied_cells:
             block[1] -= to_lower[block[1]]
         return ncleared
+
+    def add_garbage(self, lines):
+        hole = random.randint(1, 10)
+        for block in self.occupied_cells:
+            block[1] += lines
+        for y in range(1, lines + 1):
+            for x in range(1, 11):
+                if x != hole:
+                    self.occupied_cells.append([x, y, GARBAGE_COLOR])

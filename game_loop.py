@@ -10,6 +10,7 @@ import pygame
 import piece_logic
 import os
 from game import Game
+from board import GARBAGE_COLOR
 from functools import lru_cache
 
 
@@ -504,14 +505,17 @@ def draw_block(screen, x, y, color_name, skin):
     if not is_visible(x, y):
         return
 
-    piece_type = next(
-        (
-            piece
-            for piece, color in piece_logic.colors.items()
-            if color == color_name
-        ),
-        None
-    )
+    if color_name == GARBAGE_COLOR:
+        piece_type = "garbage_skin"
+    else:
+        piece_type = next(
+            (
+                piece
+                for piece, color in piece_logic.colors.items()
+                if color == color_name
+            ),
+            None
+        )
 
     if piece_type is None:
         print("Could not identify piece colour:", repr(color_name))
