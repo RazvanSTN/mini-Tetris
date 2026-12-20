@@ -9,6 +9,7 @@ import time
 import pygame
 import piece_logic
 import os
+import json
 from game import Game
 from board import GARBAGE_COLOR
 from functools import lru_cache
@@ -84,6 +85,14 @@ BLOCK_COLORS = {
 
 FALLBACK_COLOR = (150, 150, 150)
 
+# ---------------------------------------------------------------- sounds
+
+SOUND_FILES = {
+    "hard_drop": "hard_drop.wav",
+    "lock": "place_piece.wav",
+    "tetris": "tetris.wav",
+    "rotate": "rotate.wav",
+}
 SOUND_VOLUME = 0.1
 
 # ---------------------------------------------------------------- skins
@@ -98,9 +107,10 @@ REQUIRED_PIECES = {"I", "J", "L", "O", "S", "T", "Z"}
 FONT_PATH = os.path.join(os.path.dirname(__file__), "Fonts", "Roboto-Regular.ttf")
 
 
-# ---------------------------------------------------------------- highscore
+# ---------------------------------------------------------------- settings
 
 HIGHSCORE_FILE = os.path.join(os.path.dirname(__file__), "highscore.txt")
+SETTINGS_FILE= os.path.join(os.path.dirname(__file__), "settings.txt")
 
 
 # ---------------------------------------------------------------- keybinds
@@ -170,7 +180,7 @@ def apply_action(game, action):
 
     elif action == "rotate":
         game.rotate()
-
+        
     elif action == "rotate_reverse":
         game.rotate_reverse()
 
@@ -225,6 +235,25 @@ def draw_garbage_meter(screen, pending):
         h = min(pending, VISIBLE_ROWS) * CELL
         pygame.draw.rect(screen, (230, 40, 40), (BOARD_X - 14, BOARD_Y + BOARD_H - h, 8, h))
 
+def load_sounds():
+    sounds = {}
+    if not pygame.mixer.get_init():
+        return sounds
+    for name, filename in SOUND_FILES.items():
+        path = os.path.join(os.path.dirname(__file__), "Sounds", filename)
+        try:
+            sound = pygame.mixer.Sound(path)
+        except (FileNotFoundError, pygame.error):
+            print("Could not load sound:", path)
+            continue
+        sound.set_volume(SOUND_VOLUME)
+        sounds[name] = sound
+    return sounds
+
+def play(sounds, name):
+    if sounds and name in sounds:
+        sounds[name].play()
+
 
 # ================================================================ highscore
 
@@ -255,6 +284,24 @@ def update_highscore(score, current_highscore):
     return current_highscore
 
 
+# ================================================================ settings
+def load_settings():
+    try:
+        with open(SETTINGS_FILE) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+def save_settings(settings):
+    tmp = SETTINGS_FILE + ".tmp"
+    try:
+        with open(tmp, "w") as f:
+            json.dump(settings, f, indent=2)
+        os.replace(tmp, SETTINGS_FILE)
+    except OSError:
+        pass
+
 # ================================================================ lock delay
 
 class LockDelay:
@@ -283,13 +330,16 @@ class LockDelay:
             self.resets += 1
 
 
-def perform(game, lock, action):
+def perform(game, lock, action, sounds=None):
     if action in ("left", "right", "rotate", "rotate_reverse"):
         was_resting = is_grounded(game)
         before = piece_cells(game)
 
         apply_action(game, action)
 
+        moved = piece_cells(game) != before
+        if moved and action in ("rotate", "rotate_reverse"):
+            play(sounds, "rotate")
         if was_resting and piece_cells(game) != before:
             lock.moved()
 
@@ -395,7 +445,7 @@ class Announcer:
 
 # ================================================================ announcement detection
 
-def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval, t_spin_possible=True):
+def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval, t_spin_possible=True, sounds=None, lock_sound="lock"):
     previous = {
         "piece": game.piece,
         "score": game.score,
@@ -418,6 +468,7 @@ def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval,
     announcements = []
 
     lines_cleared = (previous["occupied"] + len(previous["piece"].blocks) - len(game.board.occupied_cells)) // COLS
+    play(sounds, "tetris" if lines_cleared == 4 else lock_sound)
 
     # Tetris and T-spin
     if previous["t_spin"] and lines_cleared > 0:
@@ -595,8 +646,6 @@ def draw_preview_piece(screen, piece_type, area, skin, dim=False):
     left = area.centerx - width // 2
     top = area.centery - height // 2
 
-    color_name = piece_logic.colors[piece_type]
-
     for x, y in cells:
         rect = pygame.Rect(
             left + (x - min_x) * PREVIEW_CELL,
@@ -605,7 +654,6 @@ def draw_preview_piece(screen, piece_type, area, skin, dim=False):
             PREVIEW_CELL,
         )
 
-        # Correct argument order: skin first, then dim.
         paint_cell(
             screen,
             rect,
@@ -627,7 +675,6 @@ def draw_board(screen, game, skin):
 
     pygame.draw.rect(screen, BOARD_BG, board_rect)
 
-    # Grid lines.
     for i in range(1, COLS):
         px = BOARD_X + i * CELL
 
@@ -880,12 +927,8 @@ def run(screen, skin = None, keybinds=None, conn=None, seed=None):
         pygame.font.Font(FONT_PATH, 20)
     )
 
-    hard_drop_sound = None
-    if pygame.mixer.get_init():
-        sound_path = os.path.join(os.path.dirname(__file__), "Sounds", "hard_drop.wav")
-        hard_drop_sound = pygame.mixer.Sound(sound_path)
-        hard_drop_sound.set_volume(SOUND_VOLUME)
-    
+    sounds = load_sounds()
+                
     # Load skins after the display has been initialized.
     selected_skin = skin if skin is not None else next(iter(load_skins().values()))
 
@@ -975,11 +1018,9 @@ def run(screen, skin = None, keybinds=None, conn=None, seed=None):
                     elif action:
                         if action == "hard_drop":
                             was_grounded = is_grounded(game)
-                            piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded)
-                            if hard_drop_sound:
-                                hard_drop_sound.play()
+                            piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded, sounds=sounds, lock_sound="hard_drop",)
                         else:
-                            perform(game, lock, action)
+                            perform(game, lock, action, sounds)
 
                         if action in REPEAT_INTERVALS:
                             held[action] = now + DAS_MS
@@ -1006,7 +1047,7 @@ def run(screen, skin = None, keybinds=None, conn=None, seed=None):
         if not result and not game.game_over and (is_multiplayer or not paused):
             for action, next_fire in list(held.items()):
                 if now >= next_fire and not game.game_over:
-                    perform(game, lock, action)
+                    perform(game, lock, action, sounds)
                     held[action] = now + REPEAT_INTERVALS[action]
 
             # Gravity.
@@ -1018,7 +1059,7 @@ def run(screen, skin = None, keybinds=None, conn=None, seed=None):
 
             # Lock delay.
             if not game.game_over and lock.update(game, dt):
-                piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: game.tick(), piece_count, fall_interval)
+                piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: game.tick(), piece_count, fall_interval, sounds=sounds,)
 
         if is_multiplayer:
             if game.garbage_out > 0:

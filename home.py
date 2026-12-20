@@ -28,6 +28,7 @@ warning_text = ""
 
 REBINDABLE = ["left", "right", "soft_drop", "rotate", "rotate_reverse", "hard_drop", "hold"]
 key_font = pygame.font.Font(None, 20) 
+ip_font = pygame.font.Font(os.path.join(os.path.dirname(__file__), "Fonts", "Roboto-Regular.ttf"), 28)
 
 left_arrow = pygame.Rect(WIDTH // 2 - 180, HEIGHT // 2 - 28, 35, 55)
 right_arrow = pygame.Rect(WIDTH // 2 + 145, HEIGHT // 2 - 28, 35, 55)
@@ -121,7 +122,7 @@ class TextField:
         pygame.draw.rect(surface, BG_DARK, self.rect, border_radius=6)
         if self.focused:
             pygame.draw.rect(surface, WHITE, self.rect, 2, border_radius=6)
-        txt = text_font.render(self.text, True, WHITE)
+        txt = ip_font.render(self.text, True, WHITE)
         surface.blit(txt, txt.get_rect(midleft = (self.rect.left + 12, self.rect.centery)))
 
 play_button = [
@@ -383,17 +384,41 @@ def draw_sounds_menu(text):
     mute_button.text = "Unmute" if muted else "Mute"
     mute_button.draw(screen)
 
-
 def start_game():
     global running
     skin = all_skins[skin_names[selected_skin_index]]
-    #screen = pygame.display.set_mode(game_loop.WINDOW_SIZE)
     result = game_loop.run(screen, skin, keybinds)
 
-    #screen = pygame.display.set_mode((WIDTH, HEIGHT))
     pygame.event.clear()
     if result == "quit":
         running = False
+
+def save_all_settings():
+    game_loop.save_settings({
+        "keybinds": keybinds,
+        "skin": skin_names[selected_skin_index],
+        "volume": volume,
+        "muted": muted,
+    })
+
+saved = game_loop.load_settings()
+saved_binds = saved.get("keybinds")
+if isinstance(saved_binds, dict):
+    for action in keybinds:
+      value = saved_binds.get(action)
+      if isinstance(value, int):
+          keybinds[action] = value
+if len(set(keybinds.values())) != len(keybinds):
+    keybinds = dict(game_loop.DEFAULT_KEYBINDS)
+
+if saved.get("skin") in skin_names:
+    selected_skin_index = skin_names.index(saved["skin"])
+
+if isinstance(saved.get("volume"), (int, float)):
+    volume = max(0.0, min(1.0, float(saved["volume"])))
+muted = saved.get("muted") is True
+apply_volume() 
+
  
 running = True
 while running:
@@ -404,6 +429,8 @@ while running:
 
         if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
             if not (state == "keybinds" and waiting_for is not None):
+                if state in ("skins", "keybinds", "sounds"):
+                    save_all_settings()
                 if state == "lobby":
                     close_connection()
                 error_text = ""
@@ -547,5 +574,6 @@ while running:
     game_loop.present(screen, BG)
     clock.tick(60)
 
+save_all_settings()
 pygame.quit()
 sys.exit()
