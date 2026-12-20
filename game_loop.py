@@ -88,7 +88,6 @@ FALLBACK_COLOR = (150, 150, 150)
 # ---------------------------------------------------------------- sounds
 
 SOUND_FILES = {
-    "hard_drop": "hard_drop.wav",
     "lock": "place_piece.wav",
     "tetris": "tetris.wav",
     "rotate": "rotate.wav",
@@ -250,9 +249,12 @@ def load_sounds():
         sounds[name] = sound
     return sounds
 
-def play(sounds, name):
-    if sounds and name in sounds:
-        sounds[name].play()
+def play(sounds, name, fallback=None):
+    if not sounds:
+        return
+    sound = sounds.get(name) or (sounds.get(fallback) if fallback else None)
+    if sound:
+        sound.play()
 
 
 # ================================================================ highscore
@@ -445,7 +447,7 @@ class Announcer:
 
 # ================================================================ announcement detection
 
-def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval, t_spin_possible=True, sounds=None, lock_sound="lock"):
+def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval, t_spin_possible=True, sounds=None):
     previous = {
         "piece": game.piece,
         "score": game.score,
@@ -468,7 +470,10 @@ def run_tracked(game, announcer, shake, now, action, piece_count, fall_interval,
     announcements = []
 
     lines_cleared = (previous["occupied"] + len(previous["piece"].blocks) - len(game.board.occupied_cells)) // COLS
-    play(sounds, "tetris" if lines_cleared == 4 else lock_sound)
+    if (previous["t_spin"] and lines_cleared > 0) or lines_cleared == 4:
+        play(sounds, "tetris", fallback="lock")
+    else:
+        play(sounds, "lock")
 
     # Tetris and T-spin
     if previous["t_spin"] and lines_cleared > 0:
@@ -769,53 +774,28 @@ def draw_next(screen, game, fonts, skin):
         )
 
 
-def draw_panel(screen, game, fonts, highscore):
+def draw_panel(screen, game, fonts, highscore, show_highscore=True):
     big, small = fonts
 
     # Score.
     y = HOLD_BOX.bottom + 30
-
-    screen.blit(
-        small.render("SCORE", True, DIM_TEXT),
-        (LEFT_X, y)
-    )
-
-    screen.blit(
-        big.render(str(game.score), True, TEXT),
-        (LEFT_X, y + 24)
-    )
+    screen.blit(small.render("SCORE", True, DIM_TEXT), (LEFT_X, y))
+    screen.blit(big.render(str(game.score), True, TEXT), (LEFT_X, y + 24))
 
     # Highscore.
-    y = HOLD_BOX.bottom + 95
-    screen.blit(
-        small.render("HIGHSCORE", True, DIM_TEXT),
-        (LEFT_X, y)
-    )
+    if show_highscore:
+        y = HOLD_BOX.bottom + 95
+        screen.blit(small.render("HIGHSCORE", True, DIM_TEXT), (LEFT_X, y))
 
-    screen.blit(
-        big.render(str(highscore), True, TEXT),
-        (LEFT_X, y + 24)
-    )
-
-    # Multipliers.
-    
+        screen.blit(big.render(str(highscore), True, TEXT), (LEFT_X, y + 24))
 
     # Controls.
     y = NEXT_BOX.bottom + 30
 
-    screen.blit(
-        small.render("CONTROLS", True, DIM_TEXT),
-        (PANEL_X, y)
-    )
+    screen.blit(small.render("CONTROLS", True, DIM_TEXT), (PANEL_X, y))
 
     lines = [
-        "Left/Right  move",
-        "Up          rotate",
-        "Z           rotate reverse",
-        "Down        soft drop",
-        "Space       hard drop",
-        "C           hold",
-        "Esc         pause menu",
+        "Esc   pause menu",
     ]
 
     for i, line in enumerate(lines):
@@ -949,7 +929,7 @@ def run(screen, skin = None, keybinds=None, conn=None, seed=None):
     printed_score = False
     gravity_timer = 0
     held = {}
-    highscore = load_highscore()
+    highscore = 0 if is_multiplayer else load_highscore()
 
     opponent = None
     result = None
@@ -1018,7 +998,7 @@ def run(screen, skin = None, keybinds=None, conn=None, seed=None):
                     elif action:
                         if action == "hard_drop":
                             was_grounded = is_grounded(game)
-                            piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded, sounds=sounds, lock_sound="hard_drop",)
+                            piece_count, fall_interval = run_tracked(game, announcer, shake, now, lambda: perform(game, lock, action), piece_count, fall_interval, t_spin_possible=was_grounded, sounds=sounds)
                         else:
                             perform(game, lock, action, sounds)
 
@@ -1090,7 +1070,7 @@ def run(screen, skin = None, keybinds=None, conn=None, seed=None):
 
         draw_hold(canvas, game, fonts, selected_skin)
         draw_next(canvas, game, fonts, selected_skin)
-        draw_panel(canvas, game, fonts, highscore)
+        draw_panel(canvas, game, fonts, highscore, show_highscore= not is_multiplayer)
         announcer.draw(canvas, now)
 
         if is_multiplayer:
