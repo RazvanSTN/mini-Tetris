@@ -1,19 +1,28 @@
 import sys
+import os
+
+
+os.environ["SDL_VIDEO_WINDOW_POS"] = "0,0"
+
+if sys.platform == "win32":
+    import ctypes
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
 import pygame
 import re
-import os
 import random
 import game_loop
 import multiplayer
-
-os.environ["SDL_VIDEO_WINDOW_POS"] = "0,0"
 
 pygame.init()
 
 (WIDTH, HEIGHT) = game_loop.WINDOW_SIZE
 
 desktop_w, desktop_h = pygame.display.get_desktop_sizes()[0]
-window = pygame.display.set_mode((desktop_w - 10, desktop_h - 95), pygame.RESIZABLE)
+window = pygame.display.set_mode((desktop_w, desktop_h), pygame.NOFRAME)
 
 screen = pygame.Surface((WIDTH, HEIGHT))
 pygame.display.set_caption("My Game")
