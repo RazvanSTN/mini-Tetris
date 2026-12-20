@@ -25,6 +25,8 @@ text_font = pygame.font.Font(None, 48)
 keybinds = dict(game_loop.DEFAULT_KEYBINDS)
 waiting_for = None
 warning_text = ""
+warning_until = 0
+saved_until = 0
 
 REBINDABLE = ["left", "right", "soft_drop", "rotate", "rotate_reverse", "hard_drop", "hold"]
 key_font = pygame.font.Font(None, 20) 
@@ -259,7 +261,7 @@ def draw_play_menu(text):
     for b in play_button:
         b.draw(screen)
 
-# ================================================================ keybinds
+# ================================================================ settings
 
 def draw_settings(text):
     screen.fill(BG)
@@ -272,18 +274,24 @@ def draw_settings(text):
 # ================================================================ keybinds
 
 def rebind(keybinds, action, new_key):
+    conflict = None 
     for other, key in keybinds.items():
         if key == new_key and other != action:
-            return other
+            keybinds[other] = None
+            conflict = other
     keybinds[action] = new_key
-    return None
+    return conflict
 
 
 def reset_rect():
     rect = pygame.Rect(0, 0, 100, 50)
-    rect.center = (WIDTH // 2, HEIGHT - 50)
+    rect.center = (WIDTH // 2 - 70, HEIGHT - 50)
     return rect
 
+def save_rect():
+    rect = pygame.Rect(0, 0, 100, 50)
+    rect.center = (WIDTH // 2 + 70, HEIGHT - 50)
+    return rect
 
 def reset_keybinds():
     global keybinds
@@ -305,12 +313,14 @@ def draw_keybind(action, index, key, selected):
     pygame.draw.rect(screen, BG_DARK, rect)
     if selected:
         pygame.draw.rect(screen, WHITE, rect, 3)
-    text = "..." if selected else pygame.key.name(key).upper()
+    if selected:
+        text = "..."
+    elif key is None:
+        text = "NONE"
+    else:
+        text = "..." if selected else pygame.key.name(key).upper()
     key_label = key_font.render(text, True, WHITE)
     screen.blit(key_label, key_label.get_rect(center = rect.center))
-    
-    r_rect = reset_rect()
-    pygame.draw.rect(screen, BG_DARK, r_rect)
 
 
 def draw_keybinds_menu(text):
@@ -321,12 +331,35 @@ def draw_keybinds_menu(text):
     for index, action in enumerate(REBINDABLE, start = 1):
         draw_keybind(action, index, keybinds[action], action == waiting_for)
 
-    if warning_text:
+    now = pygame.time.get_ticks()
+    if warning_text and now < warning_until:
         warning = text_font.render(warning_text, True, (255, 120, 120))
         screen.blit(warning, warning.get_rect(center = (WIDTH // 2, HEIGHT // 2)))
 
-    reset_label = text_font.render("Reset", True, WHITE)
-    screen.blit(reset_label, reset_label.get_rect(center = (WIDTH // 2, HEIGHT - 50)))
+    r = reset_rect()
+    pygame.draw.rect(screen, BG_DARK, r, border_radius=8)
+    label = text_font.render("Reset", True, WHITE)
+    screen.blit(label, label.get_rect(center = r.center))
+
+    s = save_rect()
+    dirty = keybinds != saved_keybinds
+    hovered = s.collidepoint(canvas_pos(pygame.mouse.get_pos()))
+    if dirty:
+        color = (120, 135, 190) if hovered else (90, 105, 160)
+        text_color = WHITE
+    else:
+        color = (30, 35, 58)
+        text_color = (100, 105, 130)
+    pygame.draw.rect(screen, color, s, border_radius=8)
+    label = text_font.render("Save", True, text_color)
+    screen.blit(label, label.get_rect(center = s.center))
+
+    if now < saved_until:
+        saved = text_font.render("Saved", True, WHITE)
+        box = saved.get_rect(center = (WIDTH // 2, HEIGHT // 2)).inflate(40, 24)
+        pygame.draw.rect(screen, BG_DARK, box, border_radius=10)
+        pygame.draw.rect(screen, WHITE, box, 2, border_radius=10)
+        screen.blit(saved, saved.get_rect(center = box.center))
 
 # ================================================================ skins
 
@@ -395,7 +428,7 @@ def start_game():
 
 def save_all_settings():
     game_loop.save_settings({
-        "keybinds": keybinds,
+        "keybinds": saved_keybinds,
         "skin": skin_names[selected_skin_index],
         "volume": volume,
         "muted": muted,
@@ -405,11 +438,14 @@ saved = game_loop.load_settings()
 saved_binds = saved.get("keybinds")
 if isinstance(saved_binds, dict):
     for action in keybinds:
-      value = saved_binds.get(action)
-      if isinstance(value, int):
-          keybinds[action] = value
-if len(set(keybinds.values())) != len(keybinds):
+        if action in saved_binds:
+            value = saved_binds.get(action)
+            if value is None or isinstance(value, int):
+                keybinds[action] = value
+used = [k for k in keybinds.values() if k is not None]
+if len(set(used)) != len(used):
     keybinds = dict(game_loop.DEFAULT_KEYBINDS)
+saved_keybinds = dict(keybinds)
 
 if saved.get("skin") in skin_names:
     selected_skin_index = skin_names.index(saved["skin"])
@@ -497,21 +533,26 @@ while running:
                 warning_text = ""
                 if reset_rect().collidepoint(pos):
                     reset_keybinds()
+                elif save_rect().collidepoint(pos) and keybinds != saved_keybinds:
+                    saved_keybinds = dict(keybinds)
+                    save_all_settings()
+                    saved_until = pygame.time.get_ticks() + 1500
                 for index, action in enumerate(REBINDABLE, start = 1):
                     if keybind_rect(index).collidepoint(pos):
                         waiting_for = action
             elif event.type == pygame.KEYDOWN and waiting_for is not None:
                 if event.key == pygame.K_ESCAPE:
                     waiting_for = None
-                    warning_text = ""
                 else:
                     conflict = rebind(keybinds, waiting_for, event.key)
-                    if conflict is None:
-                        waiting_for = None
-                        warning_text = ""
-                    else:
+                    if conflict:
                         key_name = pygame.key.name(event.key).upper()
-                        warning_text = f"{key_name} is already used"
+                        old = conflict.replace("_", " ").capitalize()
+                        warning_text = f"{key_name} taken from {old}"
+                        warning_until = pygame.time.get_ticks() + 3000
+                    else:
+                        warning_until = 0
+                    waiting_for = None
 
         elif state == "sounds":
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
